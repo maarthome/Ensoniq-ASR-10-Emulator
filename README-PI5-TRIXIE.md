@@ -130,10 +130,29 @@ skipped, the rest still go ahead, and the skips are listed at the end.
 
 ### The ROMs
 
-The plug-in looks for `asr_lo.bin`, `asr_hi.bin` and an OS disk image in its own
-bundle (`asr10.lv2/roms`), then in `~/.local/share/Ensoniq/ASR10emu/roms` on the
-device. Without them it still loads, but stays silent and says so in the host's log.
-`deploy ... --with-roms` copies this checkout's `roms/` along with the bundle.
+Put `asr_lo.bin`, `asr_hi.bin` and an OS disk image (`.img`, `.hfe`, `.eda`, `.ede`)
+in this checkout's `roms/`. That folder is git-ignored, so they stay yours and never
+reach the repository.
+
+Deploy then copies them to where each device looks, without being asked:
+
+| | |
+|---|---|
+| dev Pi 5 | `~/.lv2/asr10.lv2/roms`, `~/opt/ASR10-Emulator/roms`, the VST3's `Contents/Resources/roms`, and `~/.local/share/Ensoniq/ASR10emu/roms` as the fallback |
+| pi-Stomp | `/home/pistomp/.lv2/asr10.lv2/roms` |
+| Zynthian | `/zynthian/zynthian-plugins/lv2/asr10.lv2/roms` |
+| PiPedal | `/usr/lib/lv2/asr10.lv2/roms` |
+
+The bundle's own `roms/` is what the plug-in finds first, whichever user the host runs
+as, because the engine resolves it from the path of the loaded `.so` rather than from
+`$HOME` — which matters on the PiPedal and the Zynthian, where the host is a service
+and not you.
+
+**A redeploy never deletes ROMs already on a device.** They are carried into the new
+bundle, and existing files are not overwritten, so a disk image you keep only on the
+Zynthian survives. `--no-roms` skips the copying; it does not remove anything.
+
+Without ROMs the plug-in still loads, but stays silent and says so in the host's log.
 
 ### The GUIs
 

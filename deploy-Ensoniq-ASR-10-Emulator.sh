@@ -19,6 +19,7 @@ ZYNTHIAN_HOST="root@zynthian.local";   ZYNTHIAN_LV2="/zynthian/zynthian-plugins/
 PIPEDAL_HOST="pipedal@pipedal.local";  PIPEDAL_LV2="/usr/lib/lv2"
 
 APPDIR_DEFAULT="$HOME/opt/ASR10-Emulator"
+USER_ROMS="${XDG_DATA_HOME:-$HOME/.local/share}/Ensoniq/ASR10emu/roms"
 VST3_DIR="$HOME/.vst3"
 DESKTOP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps"
@@ -27,7 +28,7 @@ DO_DEV=1 DO_PISTOMP=1 DO_ZYNTHIAN=1 DO_PIPEDAL=1
 PICKED=0
 WANT_LV2=1 WANT_APP=0 WANT_VST3=0    # the default is the LV2 alone, as in the build script
 FPICKED=0
-DO_REMOVE=0 WITH_ROMS=0
+DO_REMOVE=0 WITH_ROMS=1   # the ROMs travel with the bundle unless --no-roms
 APPDIR="$APPDIR_DEFAULT"
 
 usage() {
@@ -49,8 +50,10 @@ deploy-Ensoniq-ASR-10-Emulator.sh - install the built ASR-10 emulator
   --standalone     The program and the menu entry (development Pi 5 only).
   --vst3           The VST3 plug-in (development Pi 5 only).
   --all            All three.
-  --with-roms      Also copy roms/ into each installed LV2 bundle. Off by default:
-                   the ROMs are yours, not the repository's, and they are big.
+  --no-roms        Do not copy roms/ anywhere. By default the ROMs and OS disk in this
+                   checkout's roms/ go to each device, where the plug-in looks for them.
+                   ROMs already on a device are kept either way: a redeploy never
+                   deletes them, so you only have to put them there once.
   --prefix DIR     Where the program folder goes (default $APPDIR_DEFAULT).
   --remove         Take everything this script installed away again, on every device
                    selected. Your ROMs, disk images and settings are left alone.
@@ -68,10 +71,22 @@ Where things go
   PiPedal            $(printf '%-9s %s\n' LV2 "$PIPEDAL_HOST:$PIPEDAL_LV2/asr10.lv2")
 
 The ROMs
-  The plug-in looks for asr_lo.bin, asr_hi.bin and an OS disk image in its own bundle
-  (asr10.lv2/roms), and failing that in ~/.local/share/Ensoniq/ASR10emu/roms on the
-  device. Without them it loads but stays silent and says so in the host's log.
-  --with-roms copies this checkout's roms/ along with the bundle.
+  Put asr_lo.bin, asr_hi.bin and an OS disk image (.img/.hfe/.eda/.ede) in this
+  checkout's roms/ - that folder is git-ignored, so they stay yours. They are then
+  copied, unless you pass --no-roms, to where each device looks for them:
+
+    development Pi 5   $DEV_LV2/asr10.lv2/roms
+                       $APPDIR_DEFAULT/roms                     (the program)
+                       $VST3_DIR/ASR10.vst3/Contents/Resources/roms
+                       $USER_ROMS   (the fallback, for anything running as you)
+    pi-Stomp           $PISTOMP_HOST:$PISTOMP_LV2/asr10.lv2/roms
+    Zynthian           $ZYNTHIAN_HOST:$ZYNTHIAN_LV2/asr10.lv2/roms
+    PiPedal            $PIPEDAL_HOST:$PIPEDAL_LV2/asr10.lv2/roms
+
+  The bundle's own roms/ is what the plug-in finds first, whichever user the host runs
+  as, because it resolves it from the path of the loaded .so. ROMs already on a device
+  are never deleted by a redeploy: they are carried into the new bundle. Existing files
+  are not overwritten, so a disk image you keep only on the Zynthian stays put.
 USAGE
 }
 
@@ -88,7 +103,8 @@ while [ $# -gt 0 ]; do
         --clap)
             echo "There is no CLAP in this repository: nothing to deploy for --clap." >&2
             exit 2 ;;
-        --with-roms) WITH_ROMS=1 ;;
+        --no-roms) WITH_ROMS=0 ;;
+        --with-roms) WITH_ROMS=1 ;;   # kept: it is the default now
         --prefix) shift; APPDIR=${1:?--prefix needs a directory} ;;
         --remove) DO_REMOVE=1 ;;
         -\?|-h|--help) usage; exit 0 ;;
@@ -100,21 +116,41 @@ done
 BUNDLE=$(find "$ROOT/build-lv2" -maxdepth 2 -name "asr10.lv2" -type d 2>/dev/null | head -1)
 SKIPPED=()
 
+# the ROMs and OS disk images in this checkout (roms/ is git-ignored, so these are yours)
+rom_files() {
+    [ -d "$ROOT/roms" ] || return 0
+    find "$ROOT/roms" -maxdepth 1 -type f \
+         \( -iname "*.bin" -o -iname "*.img" -o -iname "*.hfe" -o -iname "*.eda" -o -iname "*.ede" \) 2>/dev/null
+}
+N_ROMS=$(rom_files | wc -l)
+if [ "$WITH_ROMS" = 1 ] && [ "$N_ROMS" -gt 0 ]; then
+    echo "ROMs: $N_ROMS file(s) in $ROOT/roms"
+    for want in asr_lo.bin asr_hi.bin; do
+        [ -f "$ROOT/roms/$want" ] || echo "  note: no $want - the plug-in needs it to boot" >&2
+    done
+fi
+
 # stage a copy of the bundle with the ROMs in it, if asked
 stage_bundle() {
     [ -z "$BUNDLE" ] && return 1
     STAGE=$(mktemp -d)
     cp -R "$BUNDLE" "$STAGE/"
-    if [ "$WITH_ROMS" = 1 ] && [ -d "$ROOT/roms" ]; then
+    if [ "$WITH_ROMS" = 1 ] && [ "$N_ROMS" -gt 0 ]; then
         mkdir -p "$STAGE/asr10.lv2/roms"
-        find "$ROOT/roms" -maxdepth 1 -type f \
-             \( -iname "*.bin" -o -iname "*.img" -o -iname "*.hfe" -o -iname "*.eda" -o -iname "*.ede" \) \
-             -exec cp {} "$STAGE/asr10.lv2/roms/" \; 2>/dev/null
+        rom_files | while read -r f; do cp "$f" "$STAGE/asr10.lv2/roms/"; done
     fi
     echo "$STAGE/asr10.lv2"
 }
 
 reachable() { ssh -o BatchMode=yes -o ConnectTimeout=6 "$1" true 2>/dev/null; }
+
+# copy the ROMs into a folder here, without overwriting what is already there
+put_roms() {
+    [ "$WITH_ROMS" = 1 ] || return 0
+    [ "$N_ROMS" -gt 0 ] || return 0
+    mkdir -p "$1"
+    rom_files | while read -r f; do cp -n "$f" "$1/" 2>/dev/null || true; done
+}
 
 # deploy_lv2 <label> <ssh target> <lv2 dir> ; empty ssh target = this machine
 deploy_lv2() {
@@ -134,8 +170,14 @@ deploy_lv2() {
     fi
     src=$(stage_bundle)
     if [ -z "$host" ]; then
+        # anything already in the target bundle's roms/ is carried over, so a redeploy
+        # never costs you the ROMs you put there
+        if [ -d "$dir/asr10.lv2/roms" ]; then
+            mkdir -p "$src/roms"
+            cp -n "$dir/asr10.lv2/roms/"* "$src/roms/" 2>/dev/null || true
+        fi
         mkdir -p "$dir" && rm -rf "$dir/asr10.lv2" && cp -R "$src" "$dir/" \
-            && echo "  $label: $dir/asr10.lv2"
+            && echo "  $label: $dir/asr10.lv2$(ls "$dir/asr10.lv2/roms" 2>/dev/null | grep -q . && echo " (+roms)")"
     else
         if ! reachable "$host"; then
             echo "  $label: not reachable ($host)" >&2; SKIPPED+=("$label: not reachable")
@@ -144,10 +186,22 @@ deploy_lv2() {
         # PiPedal's /usr/lib/lv2 needs root
         local SUDO=""
         case "$dir" in /usr/*) SUDO="sudo " ;; esac
-        if ssh "$host" "${SUDO}mkdir -p '$dir' && ${SUDO}rm -rf '$dir/asr10.lv2'" 2>/dev/null \
+        # keep the ROMs already on the device: move them aside, then back into the new bundle
+        if ssh "$host" "${SUDO}mkdir -p '$dir'" 2>/dev/null \
+           && ssh "$host" "rm -rf /tmp/asr10.lv2.staged /tmp/asr10-roms.keep;
+                           if [ -d '$dir/asr10.lv2/roms' ]; then
+                               cp -R '$dir/asr10.lv2/roms' /tmp/asr10-roms.keep 2>/dev/null || true
+                           fi" 2>/dev/null \
            && scp -q -r "$src" "$host:/tmp/asr10.lv2.staged" \
-           && ssh "$host" "${SUDO}rm -rf '$dir/asr10.lv2' && ${SUDO}mv /tmp/asr10.lv2.staged '$dir/asr10.lv2'" 2>/dev/null; then
-            echo "  $label: $host:$dir/asr10.lv2"
+           && ssh "$host" "if [ -d /tmp/asr10-roms.keep ]; then
+                               mkdir -p /tmp/asr10.lv2.staged/roms
+                               cp -n /tmp/asr10-roms.keep/* /tmp/asr10.lv2.staged/roms/ 2>/dev/null || true
+                               rm -rf /tmp/asr10-roms.keep
+                           fi
+                           ${SUDO}rm -rf '$dir/asr10.lv2' &&
+                           ${SUDO}mv /tmp/asr10.lv2.staged '$dir/asr10.lv2'" 2>/dev/null; then
+            nr=$(ssh "$host" "ls '$dir/asr10.lv2/roms' 2>/dev/null | wc -l" 2>/dev/null)
+            echo "  $label: $host:$dir/asr10.lv2$([ "${nr:-0}" -gt 0 ] && echo " (+${nr} rom file(s))")"
         else
             echo "  $label: copy failed" >&2; SKIPPED+=("$label: copy failed")
         fi
@@ -173,6 +227,7 @@ if [ "$DO_DEV" = 1 ] && [ "$DO_REMOVE" = 0 ]; then
             install -m 755 "$ROOT/build/asr10" "$APPDIR/asr10"
             [ -x "$ROOT/build/asr10-cli" ] && install -m 755 "$ROOT/build/asr10-cli" "$APPDIR/asr10-cli"
             [ -f "$ROOT/roms/README.txt" ] && cp -n "$ROOT/roms/README.txt" "$APPDIR/roms/" 2>/dev/null
+            put_roms "$APPDIR/roms"
             [ -f "$ROOT/scsi/README.txt" ] && cp -n "$ROOT/scsi/README.txt" "$APPDIR/scsi/" 2>/dev/null
             [ -f "$ROOT/src/mac/asr10_icon.png" ] && cp "$ROOT/src/mac/asr10_icon.png" "$ICON_DIR/org.asr10emu.png"
             cat > "$DESKTOP_DIR/org.asr10emu.desktop" <<E
@@ -187,7 +242,7 @@ Terminal=false
 Categories=AudioVideo;Audio;Music;
 E
             command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$DESKTOP_DIR" >/dev/null 2>&1
-            echo "  dev Pi 5: $APPDIR/asr10 (+ menu entry)"
+            echo "  dev Pi 5: $APPDIR/asr10 (+ menu entry)$([ -n "$(ls "$APPDIR/roms"/*.bin 2>/dev/null)" ] && echo " (+roms)")"
         else
             echo "  dev Pi 5: no build/asr10 (run ./build-Ensoniq-ASR-10-Emulator.sh)" >&2
             SKIPPED+=("dev Pi 5: program not built")
@@ -197,6 +252,7 @@ E
         VST=$(find "$ROOT/build-vst" -maxdepth 4 -name "ASR10.vst3" -type d 2>/dev/null | head -1)
         if [ -n "$VST" ]; then
             mkdir -p "$VST3_DIR" && rm -rf "$VST3_DIR/ASR10.vst3" && cp -R "$VST" "$VST3_DIR/"
+            put_roms "$VST3_DIR/ASR10.vst3/Contents/Resources/roms"
             echo "  dev Pi 5: $VST3_DIR/ASR10.vst3"
         else
             echo "  dev Pi 5: no built VST3 (run ./build-Ensoniq-ASR-10-Emulator.sh)" >&2
@@ -218,15 +274,25 @@ if [ "$DO_DEV" = 1 ] && [ "$DO_REMOVE" = 1 ]; then
     fi
 fi
 
+# the folder the engine falls back to when a bundle carries no ROMs of its own: it serves
+# the program, the VST3 and anything else running as this user on the dev Pi 5
+if [ "$DO_DEV" = 1 ] && [ "$DO_REMOVE" = 0 ] && [ "$WITH_ROMS" = 1 ] && [ "$N_ROMS" -gt 0 ]; then
+    put_roms "$USER_ROMS"
+    echo "  dev Pi 5: $USER_ROMS"
+fi
+
 echo
 if [ ${#SKIPPED[@]} -gt 0 ]; then
     echo "Skipped:"
     for s in "${SKIPPED[@]}"; do echo "  - $s"; done
     exit 1
 fi
-[ "$DO_REMOVE" = 0 ] && cat <<'E'
-Done. The plug-in needs asr_lo.bin, asr_hi.bin and an OS disk image in its bundle's
-roms folder (or in ~/.local/share/Ensoniq/ASR10emu/roms on the device). Re-run with
---with-roms to copy this checkout's roms/ along with the bundle.
-E
+if [ "$DO_REMOVE" = 0 ]; then
+    if [ "$WITH_ROMS" = 1 ] && [ "$N_ROMS" -gt 0 ]; then
+        echo "Done. The ROMs went with it; -? lists the exact folder per device."
+    else
+        echo "Done. No ROMs were copied: put asr_lo.bin, asr_hi.bin and an OS disk image in"
+        echo "$ROOT/roms and deploy again, and the plug-in will find them."
+    fi
+fi
 exit 0
