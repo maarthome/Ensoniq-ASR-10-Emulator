@@ -135,7 +135,7 @@ HEAD = """@prefix atom:  <http://lv2plug.in/ns/ext/atom#> .
     a ui:X11UI ;
     ui:binary <asr10_x11ui.so> ;
     lv2:requiredFeature urid:map , <http://lv2plug.in/ns/ext/instance-access> ;
-    lv2:optionalFeature ui:noUserResize , ui:resize ;
+    lv2:optionalFeature ui:resize ;
     lv2:extensionData ui:idleInterface , ui:resize ;
     ui:portNotification [ ui:plugin <%(uri)s> ; lv2:symbol "notify" ; ui:protocol atom:eventTransfer ] .
 

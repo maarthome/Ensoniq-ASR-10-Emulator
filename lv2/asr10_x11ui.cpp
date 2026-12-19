@@ -15,6 +15,7 @@
 
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <X11/keysym.h>
 
 #include <cstring>
 #include <cstdlib>
@@ -27,6 +28,55 @@
 #include "asr10_ui_iface.h"
 #include "rack_offscreen.h"
 #include "display_colours.h"
+#include "menubar.h"
+#include "floppy_page.h"
+#include "scsi_page.h"
+#include "ui_text.h"
+#include <sys/stat.h>
+#include <fstream>
+#include <cstdio>
+
+enum Cmd {
+    C_OPEN_DISK = 1, C_SAVE_DISK, C_EJECT, C_RESET,
+    C_SCREEN_VFD = 10, C_SCREEN_LCD,
+    C_RELOAD_SETTINGS = 20,
+    C_FLOPPY_PAGE = 30, C_FLOPPY_FOLDER,
+    C_SCSI_PAGE = 40, C_SCSI_FOLDER, C_SCSI_LIBRARY,
+    C_STATE_FOLDER = 50,
+    C_COLOUR_0 = 100,          // + index in DISPLAY_COLOURS
+    C_STATE_SAVE_0 = 200,      // + slot 0..7
+    C_STATE_LOAD_0 = 220
+};
+
+// zenity or kdialog, as src/native_menu.cpp does for its folder picker on Linux
+static std::string run_dialog(const std::string &cmd) {
+    FILE *f = popen(cmd.c_str(), "r");
+    if (!f) return "";
+    char buf[4096]; std::string out;
+    while (fgets(buf, sizeof buf, f)) out += buf;
+    int rc = pclose(f);
+    while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
+    return rc == 0 ? out : std::string();
+}
+static std::string pick_file(const std::string &title) {
+    std::string t; for (char c : title) if (c != '"' && c != '\\' && c != '$' && c != '`') t += c;
+    std::string r = run_dialog("zenity --file-selection --title=\"" + t +
+        "\" --file-filter=\"Disk images | *.img *.IMG *.hfe *.HFE *.eda *.EDA *.ede *.EDE *.iso *.ISO\" "
+        "--file-filter=\"All files | *\" 2>/dev/null");
+    if (r.empty()) r = run_dialog("kdialog --getopenfilename . --title \"" + t + "\" 2>/dev/null");
+    return r;
+}
+static std::string pick_folder(const std::string &title) {
+    std::string t; for (char c : title) if (c != '"' && c != '\\' && c != '$' && c != '`') t += c;
+    std::string r = run_dialog("zenity --file-selection --directory --title=\"" + t + "\" 2>/dev/null");
+    if (r.empty()) r = run_dialog("kdialog --getexistingdirectory . --title \"" + t + "\" 2>/dev/null");
+    return r;
+}
+static std::string iface_str(const Asr10UiIface *a, LV2_Handle h, int which) {
+    char buf[4096] = {0};
+    a->folder(h, which, buf, sizeof buf);
+    return buf;
+}
 
 #define ASR10_URI "https://github.com/maarthome/Ensoniq-ASR-10-Emulator#asr10"
 #define ASR10_X11UI_URI "https://github.com/maarthome/Ensoniq-ASR-10-Emulator#x11ui"
@@ -34,6 +84,14 @@
 // 1870 x 515 panel units; 1000 px wide is comfortable, and it scales to the Pi's 800 x 480 screen
 static const int DEFAULT_W = 1000;
 static int panel_height(int w) { return (int)(w * (double)RackUI::PH / RackUI::PW) + 8; }
+
+static std::string state_dir(const Asr10UiIface *a, LV2_Handle h) {
+    char buf[4096] = {0};
+    a->user_dir(h, buf, sizeof buf);
+    std::string d = std::string(buf) + "/states";
+    mkdir(d.c_str(), 0755);
+    return d;
+}
 
 static uint32_t now_ms() {
     using namespace std::chrono;
@@ -53,6 +111,21 @@ struct Asr10X11UI {
     int w = DEFAULT_W, h = 0;
 
     RackOffscreen *off = nullptr;
+    // our own surface: the panel is copied into it, then the menu bar and the pages are
+    // drawn on top with SDL's software renderer
+    SDL_Surface *surf = nullptr;
+    SDL_Renderer *R = nullptr;
+    SDL_Texture *panel_tex = nullptr;
+    UiText text;
+    MenuBar bar;
+    FloppyPage floppy;
+    ScsiPage scsi;
+    int page = 0;                 // 0 none, 1 floppy, 2 scsi
+    int menu_h = 0;
+    int lcd = 0, colour = 0;      // View: this GUI's own choice of display
+    int mouse_x = 0, mouse_y = 0;
+    std::string status;
+    uint32_t status_t = 0;
 
     // what the pointer is doing
     int held_button = -1;                     // panel button index currently pressed
@@ -63,14 +136,207 @@ struct Asr10X11UI {
     bool need_full = true;
 };
 
+// ------------------------------------------------------------------ the menus
+
+static void build_menus(Asr10X11UI *ui) {
+    ui->bar.menus.clear();
+
+    Menu file{ "File", {} };
+    file.items.push_back({ "Open Disk...", C_OPEN_DISK });
+    file.items.push_back({ "Save Disk", C_SAVE_DISK });
+    file.items.push_back({ "Eject Disk", C_EJECT });
+    file.items.push_back({ "", -1 });
+    file.items.push_back({ "Reset", C_RESET });
+    ui->bar.menus.push_back(file);
+
+    Menu view{ "View", {} };
+    view.items.push_back({ "Screen: VFD", C_SCREEN_VFD, ui->lcd == 0 });
+    view.items.push_back({ "Screen: LCD", C_SCREEN_LCD, ui->lcd != 0 });
+    view.items.push_back({ "", -1 });
+    MenuItem colours{ "Colour", -3 };
+    for (int i = 0; i < N_DISPLAY_COLOURS; ++i)
+        colours.sub.push_back({ DISPLAY_COLOURS[i].name, C_COLOUR_0 + i, i == ui->colour });
+    view.items.push_back(colours);
+    ui->bar.menus.push_back(view);
+
+    Menu set{ "Settings", {} };
+    set.items.push_back({ "Audio device and buffer: the host's", -2, false, true });
+    set.items.push_back({ "", -1 });
+    set.items.push_back({ "Reload settings from the app", C_RELOAD_SETTINGS });
+    ui->bar.menus.push_back(set);
+
+    Menu oex{ "OEX", {} };
+    oex.items.push_back({ "Output Expander", -2, false, true });
+    oex.items.push_back({ "", -1 });
+    oex.items.push_back({ "Aux 1-3 follow the host's", -2, false, true });
+    oex.items.push_back({ "connections to the aux ports", -2, false, true });
+    ui->bar.menus.push_back(oex);
+
+    Menu fl{ "Floppy", {} };
+    fl.items.push_back({ "Disk Library...", C_FLOPPY_PAGE });
+    fl.items.push_back({ "Choose Folder...", C_FLOPPY_FOLDER });
+    ui->bar.menus.push_back(fl);
+
+    Menu sc{ "SCSI", {} };
+    sc.items.push_back({ "SCSI Drives...", C_SCSI_PAGE });
+    sc.items.push_back({ "Choose Folder...", C_SCSI_FOLDER });
+    sc.items.push_back({ "Choose Drive Library...", C_SCSI_LIBRARY });
+    ui->bar.menus.push_back(sc);
+
+    Menu st{ "States", {} };
+    MenuItem sv{ "Save State", -3 }, ld{ "Load State", -3 };
+    const std::string dir = state_dir(ui->api, ui->plugin);
+    for (int i = 0; i < 8; ++i) {
+        const std::string f = dir + "/slot" + std::to_string(i + 1) + ".asr";
+        struct stat sb;
+        const bool used = stat(f.c_str(), &sb) == 0 && sb.st_size > 0;
+        sv.sub.push_back({ "Slot " + std::to_string(i + 1) + (used ? "  (in use)" : ""), C_STATE_SAVE_0 + i });
+        ld.sub.push_back({ "Slot " + std::to_string(i + 1) + (used ? "" : "  (empty)"),
+                           C_STATE_LOAD_0 + i, false, !used });
+    }
+    st.items.push_back(sv);
+    st.items.push_back(ld);
+    st.items.push_back({ "", -1 });
+    st.items.push_back({ "Open States Folder", C_STATE_FOLDER });
+    ui->bar.menus.push_back(st);
+}
+
+static void say(Asr10X11UI *ui, const std::string &s) { ui->status = s; ui->status_t = now_ms(); }
+
+static void save_state(Asr10X11UI *ui, int slot) {
+    const size_t n = ui->api->machine_state(ui->plugin, nullptr, 0);
+    if (!n) { say(ui, "Nothing to save: the machine has not booted"); return; }
+    std::vector<uint8_t> buf(n);
+    ui->api->machine_state(ui->plugin, buf.data(), buf.size());
+    char fp[4096] = {0};
+    ui->api->floppy_path(ui->plugin, fp, sizeof fp);
+    const std::string f = state_dir(ui->api, ui->plugin) + "/slot" + std::to_string(slot + 1) + ".asr";
+    std::ofstream o(f, std::ios::binary);
+    if (!o) { say(ui, "Could not write " + f); return; }
+    const uint32_t len = (uint32_t)strlen(fp);
+    o.write("ASR1", 4);
+    o.write((const char *)&len, 4);
+    o.write(fp, len);
+    o.write((const char *)buf.data(), (std::streamsize)buf.size());
+    say(ui, "Saved to slot " + std::to_string(slot + 1));
+    build_menus(ui);
+}
+
+static void load_state(Asr10X11UI *ui, int slot) {
+    const std::string f = state_dir(ui->api, ui->plugin) + "/slot" + std::to_string(slot + 1) + ".asr";
+    std::ifstream in(f, std::ios::binary);
+    if (!in) { say(ui, "Slot " + std::to_string(slot + 1) + " is empty"); return; }
+    char magic[4]; uint32_t len = 0;
+    in.read(magic, 4); in.read((char *)&len, 4);
+    if (memcmp(magic, "ASR1", 4) != 0 || len > 4096) { say(ui, "Slot " + std::to_string(slot + 1) + " is not a state"); return; }
+    std::string fp(len, 0);
+    if (len) in.read(&fp[0], len);
+    std::vector<uint8_t> buf((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    ui->api->restore_state(ui->plugin, fp.c_str(), buf.data(), buf.size());
+    say(ui, "Loaded slot " + std::to_string(slot + 1));
+}
+
+static void do_command(Asr10X11UI *ui, int cmd) {
+    if (cmd >= C_STATE_SAVE_0 && cmd < C_STATE_SAVE_0 + 8) { save_state(ui, cmd - C_STATE_SAVE_0); return; }
+    if (cmd >= C_STATE_LOAD_0 && cmd < C_STATE_LOAD_0 + 8) { load_state(ui, cmd - C_STATE_LOAD_0); return; }
+    if (cmd >= C_COLOUR_0 && cmd < C_COLOUR_0 + N_DISPLAY_COLOURS) {
+        ui->colour = cmd - C_COLOUR_0; ui->need_full = true; build_menus(ui); return;
+    }
+    switch (cmd) {
+        case C_OPEN_DISK: {
+            const std::string f = pick_file("Open a disk image");
+            if (!f.empty()) { ui->api->insert_disk(ui->plugin, f.c_str()); say(ui, "Inserted " + f); }
+            else say(ui, "No file chosen (zenity or kdialog is needed)");
+            break;
+        }
+        case C_SAVE_DISK: ui->api->save_floppy(ui->plugin); say(ui, "Disk saved"); break;
+        case C_EJECT:     ui->api->eject_disk(ui->plugin); say(ui, "Disk ejected"); break;
+        case C_RESET:     ui->api->power_reset(ui->plugin); say(ui, "Reset"); break;
+        case C_SCREEN_VFD: ui->lcd = 0; ui->need_full = true; build_menus(ui); break;
+        case C_SCREEN_LCD: ui->lcd = 1; ui->need_full = true; build_menus(ui); break;
+        case C_RELOAD_SETTINGS: ui->api->check_settings(ui->plugin); say(ui, "Settings reloaded"); break;
+        case C_FLOPPY_PAGE:
+            ui->floppy.set_folder(iface_str(ui->api, ui->plugin, 0));
+            ui->floppy.set_labels_folder(iface_str(ui->api, ui->plugin, 3));
+            ui->page = 1; ui->need_full = true; break;
+        case C_FLOPPY_FOLDER: {
+            const std::string d = pick_folder("Folder with disk images");
+            if (!d.empty()) { ui->floppy.set_folder(d); ui->page = 1; ui->need_full = true; }
+            break;
+        }
+        case C_SCSI_PAGE:
+            ui->scsi.set_folder(iface_str(ui->api, ui->plugin, 2));
+            ui->scsi.set_labels_folder(iface_str(ui->api, ui->plugin, 3));
+            ui->page = 2; ui->need_full = true; break;
+        case C_SCSI_FOLDER: {
+            const std::string d = pick_folder("Folder with SCSI drive images");
+            if (!d.empty()) { ui->scsi.set_folder(d); ui->page = 2; ui->need_full = true; }
+            break;
+        }
+        case C_SCSI_LIBRARY: {
+            const std::string d = pick_folder("SCSI drive library folder");
+            if (!d.empty()) { ui->scsi.set_folder(d); ui->page = 2; ui->need_full = true; }
+            break;
+        }
+        case C_STATE_FOLDER: {
+            const std::string d = state_dir(ui->api, ui->plugin);
+            if (system(("xdg-open \"" + d + "\" >/dev/null 2>&1 &").c_str()) != 0) say(ui, d);
+            break;
+        }
+        default: break;
+    }
+}
+
 // ------------------------------------------------------------------ drawing
 
-static void build_image(Asr10X11UI *ui) {
+// the window is the menu bar plus the panel; everything is drawn into one surface
+static bool build_surface(Asr10X11UI *ui) {
+    if (ui->panel_tex) { SDL_DestroyTexture(ui->panel_tex); ui->panel_tex = nullptr; }
+    if (ui->R) { SDL_DestroyRenderer(ui->R); ui->R = nullptr; }
+    if (ui->surf) { SDL_FreeSurface(ui->surf); ui->surf = nullptr; }
     if (ui->image) { ui->image->data = nullptr; XDestroyImage(ui->image); ui->image = nullptr; }
-    ui->fb.assign((size_t)ui->off->width() * ui->off->height(), 0xff101114);
+
+    ui->w = ui->off->width();
+    ui->h = ui->menu_h + ui->off->height();
+    ui->surf = SDL_CreateRGBSurfaceWithFormat(0, ui->w, ui->h, 32, SDL_PIXELFORMAT_ARGB8888);
+    if (!ui->surf) return false;
+    ui->R = SDL_CreateSoftwareRenderer(ui->surf);
+    if (!ui->R) return false;
+    ui->panel_tex = SDL_CreateTexture(ui->R, SDL_PIXELFORMAT_ARGB8888,
+                                      SDL_TEXTUREACCESS_STREAMING, ui->off->width(), ui->off->height());
+    ui->text.init(ui->R);
+    ui->menu_h = (int)ui->bar.height(ui->text);
+    // the menu bar's height is known only once the font is loaded: size the window again
+    if (ui->h != ui->menu_h + ui->off->height()) {
+        ui->h = ui->menu_h + ui->off->height();
+        SDL_FreeSurface(ui->surf);
+        ui->surf = SDL_CreateRGBSurfaceWithFormat(0, ui->w, ui->h, 32, SDL_PIXELFORMAT_ARGB8888);
+        SDL_DestroyRenderer(ui->R);
+        ui->R = SDL_CreateSoftwareRenderer(ui->surf);
+        SDL_DestroyTexture(ui->panel_tex);
+        ui->panel_tex = SDL_CreateTexture(ui->R, SDL_PIXELFORMAT_ARGB8888,
+                                          SDL_TEXTUREACCESS_STREAMING, ui->off->width(), ui->off->height());
+        ui->text.init(ui->R);
+    }
     ui->image = XCreateImage(ui->dpy, DefaultVisual(ui->dpy, DefaultScreen(ui->dpy)),
-                             24, ZPixmap, 0, (char *)ui->fb.data(),
-                             ui->off->width(), ui->off->height(), 32, 0);
+                             24, ZPixmap, 0, (char *)ui->surf->pixels, ui->w, ui->h, 32, ui->surf->pitch);
+    ui->need_full = true;
+    return true;
+}
+
+// rebuild everything at a new width, keeping the panel's proportions
+static bool resize_to(Asr10X11UI *ui, int w) {
+    if (w < 480) w = 480;
+    if (w > 4096) w = 4096;
+    if (ui->off && ui->off->width() == w) return false;
+    ui->floppy.release_textures();
+    ui->scsi.release_textures();
+    delete ui->off;
+    ui->off = new RackOffscreen(w);
+    if (!ui->off->ok()) return false;
+    build_surface(ui);
+    XResizeWindow(ui->dpy, ui->win, ui->w, ui->h);
+    return true;
 }
 
 static void redraw(Asr10X11UI *ui, bool full) {
@@ -95,28 +361,58 @@ static void redraw(Asr10X11UI *ui, bool full) {
     rs.power_held = ui->power_held;
     for (int i = 0; i < 4; ++i) rs.audio_led[i] = snap.audio_led[i];
 
-    ui->off->set_lcd(ui->api->lcd(ui->plugin));
-    const DisplayColour &dc = display_colour(ui->api->colour(ui->plugin));
+    ui->off->set_lcd(ui->lcd != 0);
+    const DisplayColour &dc = display_colour(ui->colour);
     ui->off->set_colour(dc.vfd, dc.accent);
     if (full) ui->off->invalidate();
 
-    if (!ui->off->render(rs) && !full) return;      // nothing changed
+    const bool panel_changed = ui->off->render(rs);
+    const bool overlay = ui->bar.is_open() || ui->page != 0;
+    if (!panel_changed && !full && !overlay) return;
 
-    const uint32_t *px = ui->off->pixels();
-    const int pitch32 = ui->off->pitch() / 4;
-    SDL_Rect d = full ? SDL_Rect{ 0, 0, ui->off->width(), ui->off->height() } : ui->off->dirty();
-    if (d.w <= 0 || d.h <= 0) return;
+    // the panel, under the menu bar
+    SDL_UpdateTexture(ui->panel_tex, nullptr, ui->off->pixels(), ui->off->pitch());
+    SDL_Rect dst{ 0, ui->menu_h, ui->off->width(), ui->off->height() };
+    SDL_RenderCopy(ui->R, ui->panel_tex, nullptr, &dst);
 
-    for (int y = 0; y < d.h; ++y)
-        memcpy(&ui->fb[(size_t)(d.y + y) * ui->off->width() + d.x],
-               &px[(size_t)(d.y + y) * pitch32 + d.x], (size_t)d.w * 4);
+    // a page covers the panel, as it does in the stand-alone program and the VST3 editor
+    if (ui->page) {
+        SDL_Rect area{ 0, ui->menu_h, ui->w, ui->h - ui->menu_h };
+        const int mx = ui->mouse_x, my = ui->mouse_y;
+        if (ui->page == 1) {
+            char fp[4096] = {0};
+            ui->api->floppy_path(ui->plugin, fp, sizeof fp);
+            ui->floppy.draw(ui->R, ui->text, area, fp, dc.accent, mx, my);
+        } else {
+            std::string bus[8];
+            for (int i = 0; i < 8; ++i) {
+                char b[4096] = {0};
+                ui->api->scsi_bus(ui->plugin, i, b, sizeof b);
+                bus[i] = b;
+            }
+            ui->scsi.draw(ui->R, ui->text, area, bus, 3, dc.accent, mx, my);
+        }
+    }
 
-    XPutImage(ui->dpy, ui->win, ui->gc, ui->image, d.x, d.y, d.x, d.y, d.w, d.h);
+    ui->bar.draw(ui->R, ui->text, ui->w, dc.accent, ui->mouse_x, ui->mouse_y);
+
+    if (!ui->status.empty() && now_ms() - ui->status_t < 4000) {
+        const float tw = ui->text.width(UiText::BODY, ui->status) + 16;
+        SDL_Rect sr{ ui->w - (int)tw - 8, ui->menu_h + 6, (int)tw, (int)ui->text.line(UiText::BODY) + 6 };
+        SDL_SetRenderDrawBlendMode(ui->R, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(ui->R, 0x18, 0x1a, 0x1d, 220);
+        SDL_RenderFillRect(ui->R, &sr);
+        ui->text.draw(UiText::BODY, ui->status, sr.x + 8, sr.y + 3, dc.accent);
+    } else if (!ui->status.empty()) ui->status.clear();
+
+    SDL_RenderPresent(ui->R);
+    XPutImage(ui->dpy, ui->win, ui->gc, ui->image, 0, 0, 0, 0, ui->w, ui->h);
     XFlush(ui->dpy);
 }
 
 // ------------------------------------------------------------------ pointer
 
+// x, y are already in panel coordinates (the menu bar's height taken off)
 static void press(Asr10X11UI *ui, int x, int y) {
     RackUI &r = ui->off->ui();
     RackUI::Knob k = r.input_knob();
@@ -191,16 +487,18 @@ static LV2UI_Handle instantiate(const LV2UI_Descriptor *, const char *, const ch
     ui->off = new RackOffscreen(ui->w);
     if (!ui->off->ok()) { XCloseDisplay(ui->dpy); delete ui->off; delete ui; return nullptr; }
     ui->w = ui->off->width();
-    ui->h = ui->off->height();
+    ui->menu_h = 26;                          // provisional until the font is loaded
+    ui->h = ui->menu_h + ui->off->height();
 
     const int scr = DefaultScreen(ui->dpy);
     Window root = ui->parent ? ui->parent : RootWindow(ui->dpy, scr);
     ui->win = XCreateSimpleWindow(ui->dpy, root, 0, 0, ui->w, ui->h, 0,
                                   BlackPixel(ui->dpy, scr), BlackPixel(ui->dpy, scr));
     XSelectInput(ui->dpy, ui->win, ExposureMask | ButtonPressMask | ButtonReleaseMask |
-                                   PointerMotionMask | StructureNotifyMask);
+                                   PointerMotionMask | StructureNotifyMask | KeyPressMask);
     ui->gc = XCreateGC(ui->dpy, ui->win, 0, nullptr);
-    build_image(ui);
+    if (!build_surface(ui)) { XCloseDisplay(ui->dpy); delete ui->off; delete ui; return nullptr; }
+    build_menus(ui);
     XMapWindow(ui->dpy, ui->win);
     XFlush(ui->dpy);
 
@@ -215,7 +513,12 @@ static LV2UI_Handle instantiate(const LV2UI_Descriptor *, const char *, const ch
 static void cleanup(LV2UI_Handle handle) {
     auto *ui = (Asr10X11UI *)handle;
     if (!ui) return;
+    ui->floppy.release_textures();
+    ui->scsi.release_textures();
+    if (ui->panel_tex) SDL_DestroyTexture(ui->panel_tex);
+    if (ui->R) SDL_DestroyRenderer(ui->R);
     if (ui->image) { ui->image->data = nullptr; XDestroyImage(ui->image); }
+    if (ui->surf) SDL_FreeSurface(ui->surf);
     if (ui->gc) XFreeGC(ui->dpy, ui->gc);
     if (ui->win) XDestroyWindow(ui->dpy, ui->win);
     if (ui->dpy) XCloseDisplay(ui->dpy);
@@ -235,24 +538,82 @@ static int idle(LV2UI_Handle handle) {
         XNextEvent(ui->dpy, &e);
         switch (e.type) {
             case Expose:        expose = true; break;
-            case ButtonPress:
-                if (e.xbutton.button == 1) press(ui, e.xbutton.x, e.xbutton.y);
-                else if (e.xbutton.button == 4 || e.xbutton.button == 5) {
-                    RackUI::Knob k = ui->off->ui().input_knob();
-                    if (RackUI::knob_hit(k, e.xbutton.x, e.xbutton.y)) {
-                        float t = ui->api->input_level(ui->plugin) + (e.xbutton.button == 4 ? 0.02f : -0.02f);
-                        t = t < 0 ? 0 : (t > 1 ? 1 : t);
-                        ui->api->set_input_level(ui->plugin, t);
+            case ButtonPress: {
+                const int bx = e.xbutton.x, by = e.xbutton.y;
+                const int py = by - ui->menu_h;            // panel coordinates
+                if (e.xbutton.button == 1) {
+                    bool used = false;
+                    const int cmd = ui->bar.click(bx, by, ui->text, used);
+                    if (cmd != MenuBar::CMD_NONE) { do_command(ui, cmd); ui->need_full = true; break; }
+                    if (used) { ui->need_full = true; break; }
+                    if (ui->page) {                         // a page is covering the panel
+                        std::string path; int id = 0;
+                        if (ui->page == 1) {
+                            switch (ui->floppy.click(bx, py, path)) {
+                                case FloppyPage::INSERT: ui->api->insert_disk(ui->plugin, path.c_str());
+                                                         ui->page = 0; break;
+                                case FloppyPage::EJECT:  ui->api->eject_disk(ui->plugin); break;
+                                case FloppyPage::CLOSE:  ui->page = 0; break;
+                                case FloppyPage::CHOOSE_FOLDER: do_command(ui, C_FLOPPY_FOLDER); break;
+                                case FloppyPage::RESCAN: ui->floppy.rescan(); break;
+                                default: break;
+                            }
+                        } else {
+                            switch (ui->scsi.click(bx, py, path, id)) {
+                                case ScsiPage::MOUNT:   ui->api->mount_scsi(ui->plugin, id, path.c_str(),
+                                                                            ui->scsi.mount_type()); break;
+                                case ScsiPage::UNMOUNT: ui->api->unmount_scsi(ui->plugin, id); break;
+                                case ScsiPage::CLOSE:   ui->page = 0; break;
+                                case ScsiPage::CHOOSE_FOLDER: do_command(ui, C_SCSI_FOLDER); break;
+                                case ScsiPage::RESCAN:  ui->scsi.rescan(); break;
+                                default: break;
+                            }
+                        }
+                        ui->need_full = true;
+                        break;
+                    }
+                    if (py >= 0) press(ui, bx, py);
+                } else if (e.xbutton.button == 4 || e.xbutton.button == 5) {
+                    const float dy = e.xbutton.button == 4 ? 1.0f : -1.0f;
+                    if (ui->page == 1) { ui->floppy.wheel(dy); ui->need_full = true; }
+                    else if (ui->page == 2) { ui->scsi.wheel(dy); ui->need_full = true; }
+                    else {
+                        RackUI::Knob k = ui->off->ui().input_knob();
+                        if (RackUI::knob_hit(k, bx, py)) {
+                            float t = ui->api->input_level(ui->plugin) + dy * 0.02f;
+                            t = t < 0 ? 0 : (t > 1 ? 1 : t);
+                            ui->api->set_input_level(ui->plugin, t);
+                        }
                     }
                 }
                 break;
+            }
             case ButtonRelease: if (e.xbutton.button == 1) release(ui); break;
-            case MotionNotify:  motion(ui, e.xmotion.x, e.xmotion.y); break;
-            case ConfigureNotify: break;
+            case MotionNotify:
+                ui->mouse_x = e.xmotion.x; ui->mouse_y = e.xmotion.y;
+                if (ui->bar.is_open() || ui->page) ui->need_full = true;
+                else motion(ui, e.xmotion.x, e.xmotion.y - ui->menu_h);
+                break;
+            case ConfigureNotify:
+                // the host or the user resized us: follow, keeping the panel's proportions
+                if (e.xconfigure.width > 0 && e.xconfigure.width != ui->w) {
+                    if (resize_to(ui, e.xconfigure.width)) expose = true;
+                }
+                break;
+            case KeyPress: {
+                KeySym ks = XLookupKeysym(&e.xkey, 0);
+                if (ks == XK_Escape) {
+                    if (ui->bar.is_open()) ui->bar.close();
+                    else if (ui->page) ui->page = 0;
+                    ui->need_full = true;
+                }
+                break;
+            }
             default: break;
         }
     }
-    ui->api->check_settings(ui->plugin);      // picks up a display colour changed in the app
+    if ((ui->page == 1 && ui->floppy.animating()) || (ui->page == 2 && ui->scsi.animating()))
+        ui->need_full = true;
     redraw(ui, expose || ui->need_full);
     ui->need_full = false;
     return 0;
@@ -260,14 +621,8 @@ static int idle(LV2UI_Handle handle) {
 
 static int ui_resize_cb(LV2UI_Feature_Handle handle, int w, int) {
     auto *ui = (Asr10X11UI *)handle;
-    if (!ui || w < 320) return 1;
-    delete ui->off;
-    ui->off = new RackOffscreen(w);
-    ui->w = ui->off->width();
-    ui->h = ui->off->height();
-    XResizeWindow(ui->dpy, ui->win, ui->w, ui->h);
-    build_image(ui);
-    ui->need_full = true;
+    if (!ui) return 1;
+    resize_to(ui, w);
     return 0;
 }
 

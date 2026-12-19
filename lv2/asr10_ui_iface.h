@@ -5,6 +5,7 @@
 #pragma once
 #include <lv2/core/lv2.h>
 #include <cstdint>
+#include <cstddef>
 
 #define ASR10_UI_IFACE_URI "https://github.com/maarthome/Ensoniq-ASR-10-Emulator#uiIface"
 
@@ -26,4 +27,16 @@ struct Asr10UiIface {
     float (*data)(LV2_Handle);
     void  (*set_volume)(LV2_Handle, float);
     void  (*set_data)(LV2_Handle, float);
+
+    // ---- what the menu bar and the Floppy / SCSI pages need. Strings are written into the
+    // caller's buffer and NUL-terminated, so nothing crosses the .so boundary but bytes.
+    void   (*save_floppy)(LV2_Handle);
+    void   (*mount_scsi)(LV2_Handle, int id, const char *path, int type);
+    void   (*unmount_scsi)(LV2_Handle, int id);
+    void   (*floppy_path)(LV2_Handle, char *buf, size_t cap);
+    void   (*scsi_bus)(LV2_Handle, int id, char *buf, size_t cap);
+    void   (*folder)(LV2_Handle, int which, char *buf, size_t cap);   // 0 floppy 1 scsi library 2 scsi drives 3 labels
+    void   (*user_dir)(LV2_Handle, char *buf, size_t cap);
+    size_t (*machine_state)(LV2_Handle, uint8_t *buf, size_t cap);    // returns the size it needs
+    void   (*restore_state)(LV2_Handle, const char *floppy, const uint8_t *machine, size_t n);
 };

@@ -374,12 +374,44 @@ static void ui_set_data(LV2_Handle h, float v) {
     s->engine.analog(Asr10::AN_DATA, (uint16_t)(8 + v * (720 - 8)));
 }
 
+static void str_out(const std::string &v, char *buf, size_t cap) {
+    if (!buf || !cap) return;
+    size_t n = v.size() < cap - 1 ? v.size() : cap - 1;
+    memcpy(buf, v.data(), n); buf[n] = 0;
+}
+static void ui_save_floppy(LV2_Handle h)                    { ((Asr10Lv2 *)h)->engine.save_floppy(); }
+static void ui_mount(LV2_Handle h, int id, const char *p, int t) { ((Asr10Lv2 *)h)->engine.mount_scsi(id, p ? p : "", t); }
+static void ui_unmount(LV2_Handle h, int id)                { ((Asr10Lv2 *)h)->engine.unmount_scsi(id); }
+static void ui_floppy_path(LV2_Handle h, char *b, size_t c) { str_out(((Asr10Lv2 *)h)->engine.floppy_path(), b, c); }
+static void ui_scsi_bus(LV2_Handle h, int id, char *b, size_t c) {
+    EngineSnapshot s = ((Asr10Lv2 *)h)->engine.snapshot();
+    str_out(id >= 0 && id < 8 ? s.bus[id] : std::string(), b, c);
+}
+static void ui_folder(LV2_Handle h, int which, char *b, size_t c) {
+    Asr10Engine::Folders f = ((Asr10Lv2 *)h)->engine.folders();
+    str_out(which == 0 ? f.floppy : which == 1 ? f.scsi_library : which == 2 ? f.scsi_drives : f.labels, b, c);
+}
+static void ui_user_dir(LV2_Handle, char *b, size_t c)      { str_out(asr10_user_dir(), b, c); }
+static size_t ui_machine_state(LV2_Handle h, uint8_t *b, size_t cap) {
+    std::vector<uint8_t> st = ((Asr10Lv2 *)h)->engine.machine_state();
+    if (b && cap >= st.size()) memcpy(b, st.data(), st.size());
+    return st.size();
+}
+static void ui_restore_state(LV2_Handle h, const char *floppy, const uint8_t *m, size_t n) {
+    auto *s = (Asr10Lv2 *)h;
+    s->floppy_path = floppy ? floppy : "";
+    s->engine.restore(s->floppy_path, s->engine.scsi_paths(),
+                      m && n ? std::vector<uint8_t>(m, m + n) : std::vector<uint8_t>());
+}
+
 static const void *extension_data(const char *uri) {
     static const LV2_State_Interface state_iface = { save, restore };
     static const Asr10UiIface ui_iface = {
         ui_snapshot, ui_button, ui_analog, ui_insert, ui_eject,
         ui_in_level, ui_set_in_level, ui_colour, ui_lcd, ui_reset, ui_check,
-        ui_volume, ui_data, ui_set_volume, ui_set_data
+        ui_volume, ui_data, ui_set_volume, ui_set_data,
+        ui_save_floppy, ui_mount, ui_unmount, ui_floppy_path, ui_scsi_bus,
+        ui_folder, ui_user_dir, ui_machine_state, ui_restore_state
     };
     if (!strcmp(uri, LV2_STATE__interface)) return &state_iface;
     if (!strcmp(uri, ASR10_UI_IFACE_URI)) return &ui_iface;

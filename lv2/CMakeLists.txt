@@ -63,7 +63,9 @@ if(ASR10_LV2_X11UI)
     add_library(asr10_x11ui MODULE
       asr10_x11ui.cpp
       ${EMU}/src/rack_offscreen.cpp ${EMU}/src/rack_ui.cpp ${EMU}/src/vfd.cpp
-      ${EMU}/src/lcd.cpp ${EMU}/src/ui_text.cpp ${EMU}/src/panel.cpp)
+      ${EMU}/src/lcd.cpp ${EMU}/src/ui_text.cpp ${EMU}/src/panel.cpp
+      ${EMU}/src/floppy_page.cpp ${EMU}/src/scsi_page.cpp ${EMU}/src/efe_disk.cpp
+      ${EMU}/src/raw_disk.cpp ${EMU}/src/scsi.cpp menubar.cpp)
     target_include_directories(asr10_x11ui PRIVATE ${EMU}/plugin/source ${EMU}/src ${EMU}/musashi ${LV2_INCLUDE_DIRS} ${X11_INCLUDE_DIR})
     target_link_libraries(asr10_x11ui PRIVATE ${X11_LIBRARIES})
     if(SDL2_FOUND AND TARGET SDL2::SDL2)

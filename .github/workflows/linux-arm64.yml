@@ -71,6 +71,9 @@ jobs:
           command -v sordi >/dev/null && sordi "$B/modgui.ttl" > /dev/null && echo "modgui.ttl parses"
           # the X11 GUI and the MOD GUI are both in the bundle, and the GUI is aarch64 too
           file "$B/asr10_x11ui.so" | grep -q 'ARM aarch64'
+          # the GUI declares itself resizable, and does not forbid user resizing
+          grep -q 'ui:resize' "$B/asr10.ttl"
+          grep -qv 'noUserResize' "$B/asr10.ttl"
           for f in modgui.ttl modgui/asr10.html modgui/asr10.css modgui/asr10.js modgui/panel.png; do
             test -s "$B/$f" || { echo "missing $f"; exit 1; }
           done
