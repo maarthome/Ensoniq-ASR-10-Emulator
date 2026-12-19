@@ -31,25 +31,17 @@ for b in G["buttons"]:
     sym = code2sym.get(b["code"])
     if sym is None:
         continue
-    html.append(f'    <div class="asr10-btn" mod-role="input-control-port" mod-port-symbol="{sym}" '
-                f'title="{sym}" style="left:{pct(b["x"],IW)}%;top:{pct(b["y"],IH)}%;'
+    html.append(f'    <div class="asr10-btn" mod-role="input-control-port" mod-widget="switch" '
+                f'mod-port-symbol="{sym}" title="{sym}" '
+                f'style="left:{pct(b["x"],IW)}%;top:{pct(b["y"],IH)}%;'
                 f'width:{pct(b["w"],IW)}%;height:{pct(b["h"],IH)}%"></div>')
 
 # ---- sliders and the input knob, where the panel actually has them
-for name, sym in (("volume", "volume"), ("data", "data")):
-    s = G[name]
-    html.append(f'    <div class="asr10-slider" mod-role="input-control-port" mod-port-symbol="{sym}" '
-                f'style="left:{pct(s["x"]-s["w"],IW)}%;top:{pct(s["y"]-6,IH)}%;'
-                f'width:{pct(s["w"]*2,IW)}%;height:{pct(s["h"]+12,IH)}%">'
-                f'<div class="asr10-cap"></div></div>')
-k = G["input"]
-html.append(f'    <div class="asr10-knob" mod-role="input-control-port" mod-port-symbol="input_level" '
-            f'style="left:{pct(k["cx"]-k["r"],IW)}%;top:{pct(k["cy"]-k["r"],IH)}%;'
-            f'width:{pct(k["r"]*2,IW)}%;height:{pct(k["r"]*2,IH)}%"></div>')
 
 e = G["eject"]
-html.append(f'    <div class="asr10-btn" mod-role="input-control-port" mod-port-symbol="eject" '
-            f'title="eject" style="left:{pct(e["x"],IW)}%;top:{pct(e["y"],IH)}%;'
+html.append(f'    <div class="asr10-btn" mod-role="input-control-port" mod-widget="switch" '
+            f'mod-port-symbol="eject" title="eject" '
+            f'style="left:{pct(e["x"],IW)}%;top:{pct(e["y"],IH)}%;'
             f'width:{pct(e["w"],IW)}%;height:{pct(e["h"],IH)}%"></div>')
 
 html += ['  </div>', '</div>']
