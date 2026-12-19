@@ -24,22 +24,15 @@
 #include <new>
 
 #include "asr10_engine.h"
+#include "asr10.h"
+#include "panel.h"
 
 #define ASR10_URI "https://github.com/maarthome/Ensoniq-ASR-10-Emulator#asr10"
 #define ASR10_FLOPPY_URI ASR10_URI "#floppy"
 #define ASR10_STATE_URI  ASR10_URI "#machine"
 
-enum PortIndex {
-    P_CONTROL = 0,   // atom in: MIDI + patch
-    P_NOTIFY,        // atom out: MIDI out + patch replies
-    P_IN_L, P_IN_R,
-    P_OUT_L, P_OUT_R,
-    P_AUX1_L, P_AUX1_R,
-    P_AUX2_L, P_AUX2_R,
-    P_AUX3_L, P_AUX3_R,
-    P_INPUT_LEVEL,
-    P_N
-};
+#include "ports.inc"
+#include "asr10_ui_iface.h"
 
 struct Urids {
     LV2_URID midi_event;
@@ -60,9 +53,13 @@ struct Asr10Lv2 {
     LV2_Atom_Sequence *notify = nullptr;
     const float *in_l = nullptr, *in_r = nullptr;
     float *out[10] = {};              // main L/R, aux1 L/R, aux2 L/R, aux3 L/R, S/PDIF L/R
-    const float *input_level = nullptr;
+    const float *ctl[P_N] = {};        // every control port, by index
+    float last_ctl[P_N];               // what we last saw there
+    float *out_ctl[P_N] = {};          // the output control ports
 
-    float last_level = -1;
+    float last_level = -1, last_volume = -1, last_data = -1;
+    float ui_volume = 1.0f, ui_data = 0.5f;   // slider positions, for the UI and for the host
+    uint32_t last_updates = ~0u;
     std::string floppy_path;          // what the host asked for / what is in the drive
     std::string bundle_path;
     std::vector<EngineMidi> midi_in;
@@ -111,6 +108,7 @@ static LV2_Handle instantiate(const LV2_Descriptor *, double rate,
     auto *self = new (std::nothrow) Asr10Lv2();
     if (!self) return nullptr;
     self->bundle_path = bundle ? bundle : "";
+    for (int i = 0; i < P_N; ++i) self->last_ctl[i] = 0.0f;
 
     const LV2_Feature *unmap_f = nullptr;
     (void)unmap_f;
@@ -154,10 +152,13 @@ static void connect_port(LV2_Handle instance, uint32_t port, void *data) {
         case P_NOTIFY:      self->notify  = (LV2_Atom_Sequence *)data; break;
         case P_IN_L:        self->in_l = (const float *)data; break;
         case P_IN_R:        self->in_r = (const float *)data; break;
-        case P_INPUT_LEVEL: self->input_level = (const float *)data; break;
         default:
             if (port >= P_OUT_L && port <= P_AUX3_R)
                 self->out[port - P_OUT_L] = (float *)data;
+            else if (port >= P_INPUT_LEVEL && port < P_DISP01)
+                self->ctl[port] = (const float *)data;      // inputs: level, sliders, buttons
+            else if (port >= P_DISP01 && port < P_N)
+                self->out_ctl[port] = (float *)data;         // outputs: display, LEDs
             break;
     }
 }
@@ -209,10 +210,35 @@ static void run(LV2_Handle instance, uint32_t n_samples) {
             }
         }
 
-        // ---- Input Level
-        if (self->input_level) {
-            const float v = *self->input_level;
-            if (v != self->last_level) { self->engine.set_input_level(v); self->last_level = v; }
+        // ---- Input Level, Volume, Data Entry
+        if (const float *p = self->ctl[P_INPUT_LEVEL]) {
+            if (*p != self->last_level) { self->engine.set_input_level(*p); self->last_level = *p; }
+        }
+        if (const float *p = self->ctl[P_VOLUME]) {
+            if (*p != self->last_volume) {
+                self->last_volume = *p; self->ui_volume = *p;
+                self->engine.analog(Asr10::AN_VOLUME, (uint16_t)(*p * 1000));
+            }
+        }
+        if (const float *p = self->ctl[P_DATA]) {
+            if (*p != self->last_data) {
+                self->last_data = *p; self->ui_data = *p;
+                // 8..720: the same travel the stand-alone program and the VST3 editor use
+                self->engine.analog(Asr10::AN_DATA, (uint16_t)(8 + *p * (720 - 8)));
+            }
+        }
+
+        // ---- panel buttons: a port crossing 0.5 presses or releases the button
+        for (int b = 0; b < N_BUTTON_PORTS; ++b) {
+            const int port = BUTTON_PORTS[b].port, code = BUTTON_PORTS[b].code;
+            const float *p = self->ctl[port];
+            if (!p) continue;
+            const bool down = *p >= 0.5f, was = self->last_ctl[port] >= 0.5f;
+            if (down == was) continue;
+            self->last_ctl[port] = *p;
+            if (code >= 0) self->engine.button(code, down);
+            else if (down && code == -1) { self->engine.eject_disk(); self->floppy_path.clear(); }
+            else if (down && code == -2) self->engine.power_reset();
         }
 
         // ---- audio
@@ -237,6 +263,31 @@ static void run(LV2_Handle instance, uint32_t n_samples) {
         const float *ir = self->in_r ? self->in_r : self->silence.data();
 
         self->engine.process(outs, il, ir, (int)n_samples, self->midi_in, aux_active);
+
+        // ---- the display, the annunciators and the instrument LEDs, for a host GUI
+        if (self->out_ctl[P_DISP01]) {
+            EngineSnapshot snap = self->engine.snapshot();
+            const Panel &pn = snap.panel;
+            if ((uint32_t)pn.updates != self->last_updates) {
+                self->last_updates = (uint32_t)pn.updates;
+                for (int i = 0; i < ASR10_DISP_CHARS; ++i)
+                    if (float *o = self->out_ctl[P_DISP01 + i]) *o = (float)(uint8_t)pn.disp[i];
+                // 8 legends per port, 2 bits each (0 off, 1 on, 2 blinking)
+                for (int g = 0; g < ASR10_ANNUN_PORTS; ++g) {
+                    const uint8_t *src = (g < 2 ? pn.ind2 : pn.ind3) + (g % 2) * 8;
+                    unsigned v = 0;
+                    for (int i = 0; i < 8; ++i) v |= (unsigned)(src[i] % 3) << (i * 2);
+                    if (float *o = self->out_ctl[P_ANNUN1 + g]) *o = (float)v;
+                }
+                for (int g = 0; g < ASR10_IND_PORTS; ++g) {
+                    unsigned v = 0;
+                    for (int i = 0; i < 8; ++i) v |= (unsigned)(pn.ind[g * 8 + i] % 3) << (i * 2);
+                    if (float *o = self->out_ctl[P_IND1 + g]) *o = (float)v;
+                }
+            }
+            if (float *o = self->out_ctl[P_DISK_LED]) *o = snap.disk ? 1.0f : 0.0f;
+            if (float *o = self->out_ctl[P_BOOTED]) *o = self->engine.booted() ? 1.0f : 0.0f;
+        }
 
         // ---- MIDI the ASR-10 sent
         std::vector<uint8_t> mo = self->engine.take_midi_out();
@@ -299,9 +350,39 @@ static LV2_State_Status restore(LV2_Handle instance, LV2_State_Retrieve_Function
     return LV2_STATE_SUCCESS;
 }
 
+// ------------------------------------------------------------------ interface for the UI
+
+static void ui_snapshot(LV2_Handle h, EngineSnapshot *out) { *out = ((Asr10Lv2 *)h)->engine.snapshot(); }
+static void ui_button(LV2_Handle h, int code, bool down)   { ((Asr10Lv2 *)h)->engine.button(code, down); }
+static void ui_analog(LV2_Handle h, int ch, uint16_t v)    { ((Asr10Lv2 *)h)->engine.analog(ch, v); }
+static void ui_insert(LV2_Handle h, const char *p)         { auto *s = (Asr10Lv2 *)h; s->floppy_path = p ? p : ""; s->engine.insert_disk(s->floppy_path); }
+static void ui_eject(LV2_Handle h)                         { auto *s = (Asr10Lv2 *)h; s->floppy_path.clear(); s->engine.eject_disk(); }
+static float ui_in_level(LV2_Handle h)                     { return ((Asr10Lv2 *)h)->engine.input_level(); }
+static void ui_set_in_level(LV2_Handle h, float v)         { ((Asr10Lv2 *)h)->engine.set_input_level(v); }
+static int  ui_colour(LV2_Handle h)                        { return ((Asr10Lv2 *)h)->engine.colour(); }
+static bool ui_lcd(LV2_Handle h)                           { return ((Asr10Lv2 *)h)->engine.lcd(); }
+static void ui_reset(LV2_Handle h)                         { ((Asr10Lv2 *)h)->engine.power_reset(); }
+static void ui_check(LV2_Handle h)                         { ((Asr10Lv2 *)h)->engine.check_settings(); }
+static float ui_volume(LV2_Handle h)                       { return ((Asr10Lv2 *)h)->ui_volume; }
+static float ui_data(LV2_Handle h)                         { return ((Asr10Lv2 *)h)->ui_data; }
+static void ui_set_volume(LV2_Handle h, float v) {
+    auto *s = (Asr10Lv2 *)h; s->ui_volume = v;
+    s->engine.analog(Asr10::AN_VOLUME, (uint16_t)(v * 1000));
+}
+static void ui_set_data(LV2_Handle h, float v) {
+    auto *s = (Asr10Lv2 *)h; s->ui_data = v;
+    s->engine.analog(Asr10::AN_DATA, (uint16_t)(8 + v * (720 - 8)));
+}
+
 static const void *extension_data(const char *uri) {
     static const LV2_State_Interface state_iface = { save, restore };
+    static const Asr10UiIface ui_iface = {
+        ui_snapshot, ui_button, ui_analog, ui_insert, ui_eject,
+        ui_in_level, ui_set_in_level, ui_colour, ui_lcd, ui_reset, ui_check,
+        ui_volume, ui_data, ui_set_volume, ui_set_data
+    };
     if (!strcmp(uri, LV2_STATE__interface)) return &state_iface;
+    if (!strcmp(uri, ASR10_UI_IFACE_URI)) return &ui_iface;
     return nullptr;
 }
 

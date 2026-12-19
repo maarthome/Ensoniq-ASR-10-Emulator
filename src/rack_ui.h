@@ -62,6 +62,10 @@ public:
     struct Knob { float cx, cy, r; };
     Knob input_knob() const { return { X(IN_X), Y(IN_Y), 26 * K }; }
     static bool knob_hit(const Knob &k, int x, int y) { float dx = x - k.cx, dy = y - k.cy; return dx * dx + dy * dy <= k.r * k.r; }
+    // control geometry in panel units (top-left corner), for front ends that are not SDL:
+    // the LV2 MOD GUI places its hot spots from exactly this table.
+    struct Btn { int idx; float x, y, w, h; };
+    const std::vector<Btn> &button_rects() const { return buttons; }
     static constexpr float INPUT_LEVEL_0DB = ::INPUT_LEVEL_0DB;
     static float input_gain(float pos) { return input_level_gain(pos); }   // knob position -> linear gain
     static float input_db(float pos) { return input_level_db(pos); }       // knob position -> dB (-100 = off)
@@ -86,7 +90,6 @@ private:
     void free_hq();
     uint32_t legend_colour(int i) const;
 
-    struct Btn { int idx; float x, y, w, h; };
     std::vector<Btn> buttons;
     static constexpr float VOL_X = 346, VOL_TOP = 368, VOL_BOT = 556;   // same travel as Data Entry
     static constexpr float DATA_X = 1609, DATA_TOP = 368, DATA_BOT = 556;

@@ -51,9 +51,48 @@ if(UNIX AND NOT APPLE)
   target_link_options(asr10_lv2 PRIVATE -Wl,--no-undefined)
 endif()
 
+# ---- the X11 GUI (optional: needs X11 and SDL2 for the off-screen panel renderer)
+option(ASR10_LV2_X11UI "Build the X11 plug-in GUI" ON)
+if(ASR10_LV2_X11UI)
+  find_package(X11)
+  find_package(SDL2 QUIET)
+  if(NOT SDL2_FOUND)
+    pkg_check_modules(SDL2PC sdl2)
+  endif()
+  if(X11_FOUND AND (SDL2_FOUND OR SDL2PC_FOUND))
+    add_library(asr10_x11ui MODULE
+      asr10_x11ui.cpp
+      ${EMU}/src/rack_offscreen.cpp ${EMU}/src/rack_ui.cpp ${EMU}/src/vfd.cpp
+      ${EMU}/src/lcd.cpp ${EMU}/src/ui_text.cpp ${EMU}/src/panel.cpp)
+    target_include_directories(asr10_x11ui PRIVATE ${EMU}/plugin/source ${EMU}/src ${EMU}/musashi ${LV2_INCLUDE_DIRS} ${X11_INCLUDE_DIR})
+    target_link_libraries(asr10_x11ui PRIVATE ${X11_LIBRARIES})
+    if(SDL2_FOUND AND TARGET SDL2::SDL2)
+      target_link_libraries(asr10_x11ui PRIVATE SDL2::SDL2)
+    elseif(SDL2PC_FOUND)
+      target_include_directories(asr10_x11ui PRIVATE ${SDL2PC_INCLUDE_DIRS})
+      target_link_libraries(asr10_x11ui PRIVATE ${SDL2PC_LIBRARIES})
+    else()
+      target_include_directories(asr10_x11ui PRIVATE ${SDL2_INCLUDE_DIRS})
+      target_link_libraries(asr10_x11ui PRIVATE ${SDL2_LIBRARIES})
+    endif()
+    set_target_properties(asr10_x11ui PROPERTIES
+      PREFIX "" LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/asr10.lv2)
+    message(STATUS "ASR-10 LV2: building the X11 GUI")
+  else()
+    message(WARNING "ASR-10 LV2: no X11 or SDL2 dev files, the X11 GUI is left out")
+  endif()
+endif()
+
 # the .ttl files go next to the binary, in the bundle
-foreach(f manifest.ttl asr10.ttl)
+foreach(f manifest.ttl asr10.ttl modgui.ttl)
   configure_file(${CMAKE_CURRENT_SOURCE_DIR}/${f} ${CMAKE_BINARY_DIR}/asr10.lv2/${f} COPYONLY)
+endforeach()
+
+# the MOD GUI: the faceplate and the files that sit on it
+file(GLOB modgui_files ${CMAKE_CURRENT_SOURCE_DIR}/modgui/*)
+foreach(f ${modgui_files})
+  get_filename_component(n ${f} NAME)
+  configure_file(${f} ${CMAKE_BINARY_DIR}/asr10.lv2/modgui/${n} COPYONLY)
 endforeach()
 
 install(DIRECTORY ${CMAKE_BINARY_DIR}/asr10.lv2

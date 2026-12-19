@@ -34,7 +34,7 @@ start the program — see `roms/README.txt`.
 
 | Target | Argument | Notes |
 |---|---|---|
-| `asr10.lv2` | *(default)*, `--lv2` | the LV2 instrument: pi-Stomp, Zynthian, PiPedal, dev Pi 5 |
+| `asr10.lv2` | *(default)*, `--lv2` | the LV2 instrument, with the X11 and MOD GUIs |
 | `asr10` | `--standalone` | the program, SDL2 front end, ALSA / PulseAudio / JACK via RtAudio |
 | `asr10-cli` | `--standalone` | the headless runner |
 | `ASR10.vst3` | `--vst3` | the VST3 instrument, bundle folder `Contents/aarch64-linux` |
@@ -94,6 +94,12 @@ minutes rather than the better part of an hour.
 | 4, 5 | `out_l`, `out_r` | main output |
 | 6–11 | `aux1_l` … `aux3_r` | the three AUX pairs (optional) |
 | 12 | `input_level` | Input Level pot, 0–1, 0.6667 = 0 dB |
+| 13, 14 | `volume`, `data` | the two panel sliders |
+| 15–54 | the panel buttons | one momentary port each, by its legend (`load`, `enter`, `inst1`…) |
+| 55–84 | `disp01`…`disp22`, `annun1`…`annun4`, `ind1`, `ind2`, `disk_led`, `booted` | outputs that carry the display to a GUI |
+
+85 ports in all. They are generated from one table (`lv2/gen_ports.py`) into both the
+C++ and the TTL, so the two cannot drift apart.
 
 An AUX pair counts as active only when the host connects it, and the engine then leaves
 it out of the main mix, as the hardware does. Leave them unconnected for plain stereo.
@@ -129,9 +135,41 @@ bundle (`asr10.lv2/roms`), then in `~/.local/share/Ensoniq/ASR10emu/roms` on the
 device. Without them it still loads, but stays silent and says so in the host's log.
 `deploy ... --with-roms` copies this checkout's `roms/` along with the bundle.
 
-### Not done yet
+### The GUIs
 
-No GUI. On the Zynthian you get its own generated control page, and on MOD-UI the
-generic knob panel. The repo already renders the front panel off screen
-(`src/rack_offscreen.cpp`, which the VST3 editor uses), so an X11 GUI for `jalv` and
-a MOD GUI for the pi-Stomp are both within reach from here.
+Both of them are the real front panel, not a redrawn one.
+
+**X11 (`asr10_x11ui.so`)** — for `jalv`, Ardour, Carla, and so the Zynthian. It draws
+with `RackOffscreen`, the same off-screen renderer the VST3 editor uses, so the
+faceplate, the printed legends, the LEDs and the vacuum fluorescent display with its
+29 annunciators come out exactly as in the stand-alone program. Buttons, both sliders
+and the Input Level knob are live, hit-tested through `RackUI`'s own geometry.
+
+It never touches the machine directly: the plug-in publishes a table of function
+pointers (`lv2/asr10_ui_iface.h`) reached through `data-access`, so every call runs
+inside the plug-in's `.so`, where the engine's process-wide lock lives. The GUI links
+the drawing code and none of the emulator.
+
+The panel is 1870 x 515 units, so at 800 px wide it is 800 x 220 — it fits the Pi's
+7-inch 800 x 480 screen with room to spare, and the host can resize it.
+
+**MOD-UI (`modgui/`)** — for the pi-Stomp, and it looks the same, because the
+background *is* the panel: `tools/panelshot` renders the faceplate with that same
+renderer, and `lv2/gen_modgui.py` lays the hot spots out on the control geometry the
+renderer reports. The display is drawn on a canvas with the same 15-segment character
+set, the same segment geometry and the same annunciator legends as `src/vfd.cpp`, fed
+by the `disp01..disp22` and `annun1..annun4` output ports.
+
+To regenerate either after a panel change:
+
+```
+g++ -O2 -o /tmp/panelshot tools/panelshot.cpp src/rack_offscreen.cpp src/rack_ui.cpp \
+    src/vfd.cpp src/lcd.cpp src/ui_text.cpp src/panel.cpp -Isrc $(pkg-config --cflags --libs sdl2)
+/tmp/panelshot 1400 /tmp/panel.bmp > lv2/modgui/panel.json
+convert /tmp/panel.bmp -strip lv2/modgui/panel.png
+python3 lv2/gen_modgui.py
+```
+
+The X11 GUI has been run headlessly under Xvfb and renders the full panel. The MOD GUI
+is generated from the same geometry and its JavaScript is syntax-checked in CI, but
+MOD-UI itself is not something the build can exercise — give it a look on the pi-Stomp.

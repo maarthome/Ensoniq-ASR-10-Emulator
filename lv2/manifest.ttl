@@ -1,7 +1,13 @@
 @prefix lv2:  <http://lv2plug.in/ns/lv2core#> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix ui:   <http://lv2plug.in/ns/extensions/ui#> .
 
 <https://github.com/maarthome/Ensoniq-ASR-10-Emulator#asr10>
     a lv2:Plugin ;
     lv2:binary <asr10_lv2.so> ;
+    rdfs:seeAlso <asr10.ttl> , <modgui.ttl> .
+
+<https://github.com/maarthome/Ensoniq-ASR-10-Emulator#x11ui>
+    a ui:X11UI ;
+    ui:binary <asr10_x11ui.so> ;
     rdfs:seeAlso <asr10.ttl> .

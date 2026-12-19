@@ -21,7 +21,7 @@ jobs:
             libgl1-mesa-dev libdbus-1-dev libudev-dev \
             libx11-xcb-dev libxcb-util-dev libxcb-cursor-dev libxcb-xkb-dev libxkbcommon-x11-dev \
             libxcb-keysyms1-dev libfontconfig1-dev libcairo2-dev libfreetype6-dev libpango1.0-dev \
-            libgtkmm-3.0-dev libsqlite3-dev lv2-dev lilv-utils sordi
+            libgtkmm-3.0-dev libsqlite3-dev lv2-dev lilv-utils sordi xvfb
       - name: Default build is the LV2 alone
         run: |
           set -e
@@ -60,12 +60,23 @@ jobs:
           set -e
           B=build-lv2/asr10.lv2
           file "$B/asr10_lv2.so" | grep -q 'ARM aarch64'
-          # the bundle's RDF is valid against the LV2 ontologies
+          # the plug-in's own RDF is valid against the LV2 ontologies. modgui.ttl is left out
+          # of this check on purpose: it uses MOD's vocabulary, which is not in the LV2 set,
+          # so every modgui:* term would be reported as undefined. It is syntax-checked below.
           if command -v sord_validate >/dev/null; then
-            sord_validate $(find /usr/lib/lv2 -name '*.ttl') "$B"/*.ttl
+            sord_validate $(find /usr/lib/lv2 -name '*.ttl') "$B/asr10.ttl" "$B/manifest.ttl"
           else
             echo "sord_validate not installed: skipping the RDF check"
           fi
+          command -v sordi >/dev/null && sordi "$B/modgui.ttl" > /dev/null && echo "modgui.ttl parses"
+          # the X11 GUI and the MOD GUI are both in the bundle, and the GUI is aarch64 too
+          file "$B/asr10_x11ui.so" | grep -q 'ARM aarch64'
+          for f in modgui.ttl modgui/asr10.html modgui/asr10.css modgui/asr10.js modgui/panel.png; do
+            test -s "$B/$f" || { echo "missing $f"; exit 1; }
+          done
+          # the UI URI in the binary matches the one the .ttl advertises
+          strings "$B/asr10_x11ui.so" | grep -qx 'https://github.com/maarthome/Ensoniq-ASR-10-Emulator#x11ui'
+          grep -q 'Ensoniq-ASR-10-Emulator#x11ui' "$B/manifest.ttl"
           # lilv sees exactly our plug-in, and it instantiates, runs and cleans up
           mkdir -p lv2path && cp -R "$B" lv2path/
           test "$(LV2_PATH=$PWD/lv2path lv2ls)" = "https://github.com/maarthome/Ensoniq-ASR-10-Emulator#asr10"
