@@ -81,8 +81,9 @@ static std::string iface_str(const Asr10UiIface *a, LV2_Handle h, int which) {
 #define ASR10_URI "https://github.com/maarthome/Ensoniq-ASR-10-Emulator#asr10"
 #define ASR10_X11UI_URI "https://github.com/maarthome/Ensoniq-ASR-10-Emulator#x11ui"
 
-// 1870 x 515 panel units; 1000 px wide is comfortable, and it scales to the Pi's 800 x 480 screen
-static const int DEFAULT_W = 1000;
+// 1870 x 515 panel units. 1400 is the default: the legends and the display stay crisp over
+// VNC, which is how this GUI is actually used, and the window is resizable either way.
+static const int DEFAULT_W = 1400;
 static int panel_height(int w) { return (int)(w * (double)RackUI::PH / RackUI::PW) + 8; }
 
 static std::string state_dir(const Asr10UiIface *a, LV2_Handle h) {
