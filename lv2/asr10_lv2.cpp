@@ -406,6 +406,7 @@ static void ui_folder(LV2_Handle h, int which, char *b, size_t c) {
     str_out(which == 0 ? f.floppy : which == 1 ? f.scsi_library : which == 2 ? f.scsi_drives : f.labels, b, c);
 }
 static void ui_user_dir(LV2_Handle, char *b, size_t c)      { str_out(asr10_user_dir(), b, c); }
+static void ui_module_dir(LV2_Handle, char *b, size_t c)    { str_out(asr10_module_dir(), b, c); }
 static size_t ui_machine_state(LV2_Handle h, uint8_t *b, size_t cap) {
     std::vector<uint8_t> st = ((Asr10Lv2 *)h)->engine.machine_state();
     if (b && cap >= st.size()) memcpy(b, st.data(), st.size());
@@ -425,7 +426,7 @@ static const void *extension_data(const char *uri) {
         ui_in_level, ui_set_in_level, ui_colour, ui_lcd, ui_reset, ui_check,
         ui_volume, ui_data, ui_set_volume, ui_set_data,
         ui_save_floppy, ui_mount, ui_unmount, ui_floppy_path, ui_scsi_bus,
-        ui_folder, ui_user_dir, ui_machine_state, ui_restore_state
+        ui_folder, ui_user_dir, ui_module_dir, ui_machine_state, ui_restore_state
     };
     if (!strcmp(uri, LV2_STATE__interface)) return &state_iface;
     if (!strcmp(uri, ASR10_UI_IFACE_URI)) return &ui_iface;

@@ -13,10 +13,13 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 
 # ---- devices: name | ssh target | LV2 directory
 #      (the dev Pi 5 is this machine, so it has no ssh target)
-DEV_LV2="$HOME/.lv2"
-PISTOMP_HOST="pistomp@pistomp.local";  PISTOMP_LV2="/home/pistomp/.lv2"
-ZYNTHIAN_HOST="root@zynthian.local";   ZYNTHIAN_LV2="/zynthian/zynthian-plugins/lv2"
-PIPEDAL_HOST="pipedal@pipedal.local";  PIPEDAL_LV2="/usr/lib/lv2"
+# One path everywhere: /usr/local/lib/lv2. The bundle carries its own roms, scsi and
+# floppies folders, so a device has everything in the one place.
+LV2DIR="/usr/local/lib/lv2"
+DEV_LV2="$LV2DIR"
+PISTOMP_HOST="pistomp@pistomp.local";  PISTOMP_LV2="$LV2DIR"
+ZYNTHIAN_HOST="root@zynthian.local";   ZYNTHIAN_LV2="$LV2DIR"
+PIPEDAL_HOST="pipedal@pipedal.local";  PIPEDAL_LV2="$LV2DIR"
 
 APPDIR_DEFAULT="$HOME/opt/ASR10-Emulator"
 USER_ROMS="${XDG_DATA_HOME:-$HOME/.local/share}/Ensoniq/ASR10emu/roms"
@@ -75,13 +78,19 @@ The ROMs
   checkout's roms/ - that folder is git-ignored, so they stay yours. They are then
   copied, unless you pass --no-roms, to where each device looks for them:
 
-    development Pi 5   $DEV_LV2/asr10.lv2/roms
-                       $APPDIR_DEFAULT/roms                     (the program)
-                       $VST3_DIR/ASR10.vst3/Contents/Resources/roms
-                       $USER_ROMS   (the fallback, for anything running as you)
-    pi-Stomp           $PISTOMP_HOST:$PISTOMP_LV2/asr10.lv2/roms
-    Zynthian           $ZYNTHIAN_HOST:$ZYNTHIAN_LV2/asr10.lv2/roms
-    PiPedal            $PIPEDAL_HOST:$PIPEDAL_LV2/asr10.lv2/roms
+  Every device uses the same path, and the bundle carries its own data folders:
+
+    $LV2DIR/asr10.lv2/roms        the firmware and the OS disk
+    $LV2DIR/asr10.lv2/scsi        SCSI drive images
+    $LV2DIR/asr10.lv2/floppies    floppy disk images
+
+  on the development Pi 5, the pi-Stomp, the Zynthian and the PiPedal alike. They
+  come from roms/, scsi/ and floppies/ in this checkout. The program and the VST3
+  on the dev Pi 5 also get the ROMs in $APPDIR_DEFAULT/roms
+  and $USER_ROMS.
+
+  The GUI's Floppy and SCSI pages open on the bundle's folders when the app has no
+  setting of its own; Choose Folder... in either menu still points them anywhere.
 
   The bundle's own roms/ is what the plug-in finds first, whichever user the host runs
   as, because it resolves it from the path of the loaded .so. ROMs already on a device
@@ -149,10 +158,14 @@ stage_bundle() {
     [ -z "$BUNDLE" ] && return 1
     STAGE=$(mktemp -d)
     cp -R "$BUNDLE" "$STAGE/"
-    if [ "$WITH_ROMS" = 1 ] && [ "$N_ROMS" -gt 0 ]; then
-        mkdir -p "$STAGE/asr10.lv2/roms"
-        rom_files | while read -r f; do cp "$f" "$STAGE/asr10.lv2/roms/"; done
-    fi
+    # roms, scsi and floppies live inside the bundle, so everything is in one directory
+    for d in roms scsi floppies; do
+        mkdir -p "$STAGE/asr10.lv2/$d"
+        [ -d "$ROOT/$d" ] || continue
+        find "$ROOT/$d" -maxdepth 1 -type f ! -name "README.txt" \
+             -exec cp {} "$STAGE/asr10.lv2/$d/" \; 2>/dev/null
+    done
+    if [ "$WITH_ROMS" != 1 ]; then rm -f "$STAGE/asr10.lv2/roms"/*; fi
     echo "$STAGE/asr10.lv2"
 }
 
@@ -186,10 +199,11 @@ deploy_lv2() {
     if [ -z "$host" ]; then
         # anything already in the target bundle's roms/ is carried over, so a redeploy
         # never costs you the ROMs you put there
-        if [ -d "$dir/asr10.lv2/roms" ]; then
-            mkdir -p "$src/roms"
-            cp -n "$dir/asr10.lv2/roms/"* "$src/roms/" 2>/dev/null || true
-        fi
+        for d in roms scsi floppies; do
+            [ -d "$dir/asr10.lv2/$d" ] || continue
+            mkdir -p "$src/$d"
+            cp -n "$dir/asr10.lv2/$d/"* "$src/$d/" 2>/dev/null || true
+        done
         mkdir -p "$dir" && rm -rf "$dir/asr10.lv2" && cp -R "$src" "$dir/" \
             && echo "  $label: $dir/asr10.lv2$(ls "$dir/asr10.lv2/roms" 2>/dev/null | grep -q . && echo " (+roms)")"
     else
@@ -202,16 +216,21 @@ deploy_lv2() {
         case "$dir" in /usr/*) SUDO="sudo " ;; esac
         # keep the ROMs already on the device: move them aside, then back into the new bundle
         if ssh "$host" "${SUDO}mkdir -p '$dir'" 2>/dev/null \
-           && ssh "$host" "rm -rf /tmp/asr10.lv2.staged /tmp/asr10-roms.keep;
-                           if [ -d '$dir/asr10.lv2/roms' ]; then
-                               cp -R '$dir/asr10.lv2/roms' /tmp/asr10-roms.keep 2>/dev/null || true
-                           fi" 2>/dev/null \
+           && ssh "$host" "rm -rf /tmp/asr10.lv2.staged /tmp/asr10-keep;
+                           mkdir -p /tmp/asr10-keep
+                           for d in roms scsi floppies; do
+                               if [ -d '$dir/asr10.lv2/'\$d ]; then
+                                   cp -R '$dir/asr10.lv2/'\$d /tmp/asr10-keep/\$d 2>/dev/null || true
+                               fi
+                           done" 2>/dev/null \
            && scp -q -r "$src" "$host:/tmp/asr10.lv2.staged" \
-           && ssh "$host" "if [ -d /tmp/asr10-roms.keep ]; then
-                               mkdir -p /tmp/asr10.lv2.staged/roms
-                               cp -n /tmp/asr10-roms.keep/* /tmp/asr10.lv2.staged/roms/ 2>/dev/null || true
-                               rm -rf /tmp/asr10-roms.keep
-                           fi
+           && ssh "$host" "for d in roms scsi floppies; do
+                               if [ -d /tmp/asr10-keep/\$d ]; then
+                                   mkdir -p /tmp/asr10.lv2.staged/\$d
+                                   cp -n /tmp/asr10-keep/\$d/* /tmp/asr10.lv2.staged/\$d/ 2>/dev/null || true
+                               fi
+                           done
+                           rm -rf /tmp/asr10-keep
                            ${SUDO}rm -rf '$dir/asr10.lv2' &&
                            ${SUDO}mv /tmp/asr10.lv2.staged '$dir/asr10.lv2'" 2>/dev/null; then
             nr=$(ssh "$host" "ls '$dir/asr10.lv2/roms' 2>/dev/null | wc -l" 2>/dev/null)

@@ -77,6 +77,19 @@ static std::string iface_str(const Asr10UiIface *a, LV2_Handle h, int which) {
     a->folder(h, which, buf, sizeof buf);
     return buf;
 }
+// Where a page starts. The app's own setting wins; failing that, the folder shipped inside
+// the bundle (asr10.lv2/floppies, asr10.lv2/scsi). "Choose Folder..." still overrides both -
+// these are only a starting point, not a restriction.
+static std::string page_folder(const Asr10UiIface *a, LV2_Handle h, int which, const char *fallback) {
+    std::string d = iface_str(a, h, which);
+    if (!d.empty()) return d;
+    char mod[4096] = {0};
+    a->module_dir(h, mod, sizeof mod);
+    if (!mod[0]) return d;
+    std::string b = std::string(mod) + "/" + fallback;
+    struct stat sb;
+    return (stat(b.c_str(), &sb) == 0 && S_ISDIR(sb.st_mode)) ? b : d;
+}
 
 #define ASR10_URI "https://github.com/maarthome/Ensoniq-ASR-10-Emulator#asr10"
 #define ASR10_X11UI_URI "https://github.com/maarthome/Ensoniq-ASR-10-Emulator#x11ui"
@@ -259,7 +272,7 @@ static void do_command(Asr10X11UI *ui, int cmd) {
         case C_SCREEN_LCD: ui->lcd = 1; ui->need_full = true; build_menus(ui); break;
         case C_RELOAD_SETTINGS: ui->api->check_settings(ui->plugin); say(ui, "Settings reloaded"); break;
         case C_FLOPPY_PAGE:
-            ui->floppy.set_folder(iface_str(ui->api, ui->plugin, 0));
+            ui->floppy.set_folder(page_folder(ui->api, ui->plugin, 0, "floppies"));
             ui->floppy.set_labels_folder(iface_str(ui->api, ui->plugin, 3));
             ui->page = 1; ui->need_full = true; break;
         case C_FLOPPY_FOLDER: {
@@ -268,7 +281,7 @@ static void do_command(Asr10X11UI *ui, int cmd) {
             break;
         }
         case C_SCSI_PAGE:
-            ui->scsi.set_folder(iface_str(ui->api, ui->plugin, 2));
+            ui->scsi.set_folder(page_folder(ui->api, ui->plugin, 2, "scsi"));
             ui->scsi.set_labels_folder(iface_str(ui->api, ui->plugin, 3));
             ui->page = 2; ui->need_full = true; break;
         case C_SCSI_FOLDER: {

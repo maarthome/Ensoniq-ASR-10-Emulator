@@ -37,6 +37,7 @@ struct Asr10UiIface {
     void   (*scsi_bus)(LV2_Handle, int id, char *buf, size_t cap);
     void   (*folder)(LV2_Handle, int which, char *buf, size_t cap);   // 0 floppy 1 scsi library 2 scsi drives 3 labels
     void   (*user_dir)(LV2_Handle, char *buf, size_t cap);
+    void   (*module_dir)(LV2_Handle, char *buf, size_t cap);   // the .lv2 bundle
     size_t (*machine_state)(LV2_Handle, uint8_t *buf, size_t cap);    // returns the size it needs
     void   (*restore_state)(LV2_Handle, const char *floppy, const uint8_t *machine, size_t n);
 };

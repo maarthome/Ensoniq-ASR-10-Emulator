@@ -15,3 +15,5 @@ scsi/*
 *.img
 *.iso
 *.bin
+floppies/*
+!floppies/README.txt
