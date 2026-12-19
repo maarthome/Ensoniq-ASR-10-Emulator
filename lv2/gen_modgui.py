@@ -17,8 +17,8 @@ IW, IH = G["image"]["w"], G["image"]["h"]
 def pct(v, total): return round(100.0 * v / total, 4)
 code2sym = {code: sym for sym, _, code in BUTTONS}
 
-html = ['<div class="asr10-panel mod-asr10">',
-        '  <div class="asr10-face">']
+html = ['<div class="mod-pedal mod-asr10" mod-instance-id="{{{instanceID}}}">',
+        '  <div class="asr10-face" style="background-image:url({{{ns}}}/panel.png)">']
 
 # ---- display: a canvas over the glass, drawn from the output ports
 d = G["display"]
@@ -57,8 +57,12 @@ html += ['  </div>', '</div>']
 
 css = f""".mod-asr10 {{ position: relative; width: {IW}px; height: {IH}px; }}
 .mod-asr10 .asr10-face {{
+    /* the image itself is set inline in the template, where {{{{{{ns}}}}}} names the
+       resource directory: a stylesheet is static and cannot resolve it */
     position: absolute; inset: 0;
-    background: url(/resources/panel.png?uri=PLUGIN_URI) no-repeat center/100% 100%;
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 100% 100%;
 }}
 .mod-asr10 .asr10-vfd {{ position: absolute; pointer-events: none; }}
 .mod-asr10 .asr10-btn {{

@@ -1,7 +1,11 @@
 .mod-asr10 { position: relative; width: 1400px; height: 392px; }
 .mod-asr10 .asr10-face {
+    /* the image itself is set inline in the template, where {{{ns}}} names the
+       resource directory: a stylesheet is static and cannot resolve it */
     position: absolute; inset: 0;
-    background: url(/resources/panel.png?uri=PLUGIN_URI) no-repeat center/100% 100%;
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 100% 100%;
 }
 .mod-asr10 .asr10-vfd { position: absolute; pointer-events: none; }
 .mod-asr10 .asr10-btn {
