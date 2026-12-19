@@ -17,123 +17,123 @@ enum PortIndex {
     P_INPUT_LEVEL = 12,
     P_VOLUME = 13,
     P_DATA = 14,
-    P_FAST_DISK = 15,
-    P_LOAD = 16,
-    P_COMMAND = 17,
-    P_EDIT = 18,
-    P_INSTRUMENT = 19,
-    P_SEQ_SONG = 20,
-    P_SYSTEM_MIDI = 21,
-    P_EFFECTS = 22,
-    P_ENV1 = 23,
-    P_ENV2 = 24,
-    P_ENV3 = 25,
-    P_PITCH = 26,
-    P_FILTERS = 27,
-    P_AMP = 28,
-    P_LFO = 29,
-    P_WAVE = 30,
-    P_LAYER = 31,
-    P_SAMPLE = 32,
-    P_TRACK = 33,
-    P_FX_SELECT = 34,
-    P_INST1 = 35,
-    P_INST2 = 36,
-    P_INST3 = 37,
-    P_INST4 = 38,
-    P_INST5 = 39,
-    P_INST6 = 40,
-    P_INST7 = 41,
-    P_INST8 = 42,
-    P_RECORD = 43,
-    P_STOP = 44,
-    P_PLAY = 45,
-    P_UP = 46,
-    P_DOWN = 47,
-    P_LEFT = 48,
-    P_RIGHT = 49,
-    P_CANCEL = 50,
-    P_ENTER = 51,
-    P_AUDIO_A = 52,
-    P_AUDIO_B = 53,
-    P_EJECT = 54,
-    P_POWER_RESET = 55,
-    P_DISP01 = 56,
-    P_DISP02 = 57,
-    P_DISP03 = 58,
-    P_DISP04 = 59,
-    P_DISP05 = 60,
-    P_DISP06 = 61,
-    P_DISP07 = 62,
-    P_DISP08 = 63,
-    P_DISP09 = 64,
-    P_DISP10 = 65,
-    P_DISP11 = 66,
-    P_DISP12 = 67,
-    P_DISP13 = 68,
-    P_DISP14 = 69,
-    P_DISP15 = 70,
-    P_DISP16 = 71,
-    P_DISP17 = 72,
-    P_DISP18 = 73,
-    P_DISP19 = 74,
-    P_DISP20 = 75,
-    P_DISP21 = 76,
-    P_DISP22 = 77,
-    P_ANNUN1 = 78,
-    P_ANNUN2 = 79,
-    P_ANNUN3 = 80,
-    P_ANNUN4 = 81,
-    P_IND1 = 82,
-    P_IND2 = 83,
-    P_DISK_LED = 84,
-    P_BOOTED = 85,
+    P_LOAD = 15,
+    P_COMMAND = 16,
+    P_EDIT = 17,
+    P_INSTRUMENT = 18,
+    P_SEQ_SONG = 19,
+    P_SYSTEM_MIDI = 20,
+    P_EFFECTS = 21,
+    P_ENV1 = 22,
+    P_ENV2 = 23,
+    P_ENV3 = 24,
+    P_PITCH = 25,
+    P_FILTERS = 26,
+    P_AMP = 27,
+    P_LFO = 28,
+    P_WAVE = 29,
+    P_LAYER = 30,
+    P_SAMPLE = 31,
+    P_TRACK = 32,
+    P_FX_SELECT = 33,
+    P_INST1 = 34,
+    P_INST2 = 35,
+    P_INST3 = 36,
+    P_INST4 = 37,
+    P_INST5 = 38,
+    P_INST6 = 39,
+    P_INST7 = 40,
+    P_INST8 = 41,
+    P_RECORD = 42,
+    P_STOP = 43,
+    P_PLAY = 44,
+    P_UP = 45,
+    P_DOWN = 46,
+    P_LEFT = 47,
+    P_RIGHT = 48,
+    P_CANCEL = 49,
+    P_ENTER = 50,
+    P_AUDIO_A = 51,
+    P_AUDIO_B = 52,
+    P_EJECT = 53,
+    P_POWER_RESET = 54,
+    P_DISP01 = 55,
+    P_DISP02 = 56,
+    P_DISP03 = 57,
+    P_DISP04 = 58,
+    P_DISP05 = 59,
+    P_DISP06 = 60,
+    P_DISP07 = 61,
+    P_DISP08 = 62,
+    P_DISP09 = 63,
+    P_DISP10 = 64,
+    P_DISP11 = 65,
+    P_DISP12 = 66,
+    P_DISP13 = 67,
+    P_DISP14 = 68,
+    P_DISP15 = 69,
+    P_DISP16 = 70,
+    P_DISP17 = 71,
+    P_DISP18 = 72,
+    P_DISP19 = 73,
+    P_DISP20 = 74,
+    P_DISP21 = 75,
+    P_DISP22 = 76,
+    P_ANNUN1 = 77,
+    P_ANNUN2 = 78,
+    P_ANNUN3 = 79,
+    P_ANNUN4 = 80,
+    P_IND1 = 81,
+    P_IND2 = 82,
+    P_DISK_LED = 83,
+    P_BOOTED = 84,
+    P_FAST_DISK = 85,
     P_N = 86
 };
 
 // panel buttons: port index -> code for Asr10Engine::button()
 struct ButtonPort { int port; int code; };
 static const ButtonPort BUTTON_PORTS[] = {
-    { 16, 26 },   // Load
-    { 17, 6 },   // Command
-    { 18, 5 },   // Edit
-    { 19, 15 },   // Instrument
-    { 20, 21 },   // Seq Song
-    { 21, 27 },   // System MIDI
-    { 22, 9 },   // Effects
-    { 23, 13 },   // Env 1
-    { 24, 18 },   // Env 2
-    { 25, 19 },   // Env 3
-    { 26, 24 },   // Pitch
-    { 27, 25 },   // Filters
-    { 28, 30 },   // Amp
-    { 29, 31 },   // LFO
-    { 30, 36 },   // Wave
-    { 31, 37 },   // Layer
-    { 32, 32 },   // Sample
-    { 33, 12 },   // Track
-    { 34, 7 },   // FX Select
-    { 35, 2 },   // Instrument 1
-    { 36, 8 },   // Instrument 2
-    { 37, 14 },   // Instrument 3
-    { 38, 20 },   // Instrument 4
-    { 39, 4 },   // Instrument 5
-    { 40, 34 },   // Instrument 6
-    { 41, 28 },   // Instrument 7
-    { 42, 22 },   // Instrument 8
-    { 43, 3 },   // Record
-    { 44, 23 },   // Stop Continue
-    { 45, 29 },   // Play
-    { 46, 10 },   // Up
-    { 47, 11 },   // Down
-    { 48, 16 },   // Left
-    { 49, 17 },   // Right
-    { 50, 33 },   // Cancel No
-    { 51, 35 },   // Enter Yes
-    { 52, 40 },   // Audio Track A
-    { 53, 41 },   // Audio Track B
-    { 54, -1 },   // Eject Disk
-    { 55, -2 },   // Power Reset
+    { 15, 26 },   // Load
+    { 16, 6 },   // Command
+    { 17, 5 },   // Edit
+    { 18, 15 },   // Instrument
+    { 19, 21 },   // Seq Song
+    { 20, 27 },   // System MIDI
+    { 21, 9 },   // Effects
+    { 22, 13 },   // Env 1
+    { 23, 18 },   // Env 2
+    { 24, 19 },   // Env 3
+    { 25, 24 },   // Pitch
+    { 26, 25 },   // Filters
+    { 27, 30 },   // Amp
+    { 28, 31 },   // LFO
+    { 29, 36 },   // Wave
+    { 30, 37 },   // Layer
+    { 31, 32 },   // Sample
+    { 32, 12 },   // Track
+    { 33, 7 },   // FX Select
+    { 34, 2 },   // Instrument 1
+    { 35, 8 },   // Instrument 2
+    { 36, 14 },   // Instrument 3
+    { 37, 20 },   // Instrument 4
+    { 38, 4 },   // Instrument 5
+    { 39, 34 },   // Instrument 6
+    { 40, 28 },   // Instrument 7
+    { 41, 22 },   // Instrument 8
+    { 42, 3 },   // Record
+    { 43, 23 },   // Stop Continue
+    { 44, 29 },   // Play
+    { 45, 10 },   // Up
+    { 46, 11 },   // Down
+    { 47, 16 },   // Left
+    { 48, 17 },   // Right
+    { 49, 33 },   // Cancel No
+    { 50, 35 },   // Enter Yes
+    { 51, 40 },   // Audio Track A
+    { 52, 41 },   // Audio Track B
+    { 53, -1 },   // Eject Disk
+    { 54, -2 },   // Power Reset
 };
 static const int N_BUTTON_PORTS = 40;
 
