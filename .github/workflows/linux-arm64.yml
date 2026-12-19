@@ -1,4 +1,4 @@
-# Builds the Linux program, its command-line version and the VST3 plug-in for 64-bit ARM
+# Builds the Linux program, its command-line version, the LV2 plug-in and the VST3 for 64-bit ARM
 # (aarch64), the architecture of the Raspberry Pi 5, on a native ARM runner. This is the
 # check behind build-Ensoniq-ASR-10-Emulator.sh, which builds the same thing on the Pi itself.
 name: Linux ARM64
@@ -21,12 +21,14 @@ jobs:
             libgl1-mesa-dev libdbus-1-dev libudev-dev \
             libx11-xcb-dev libxcb-util-dev libxcb-cursor-dev libxcb-xkb-dev libxkbcommon-x11-dev \
             libxcb-keysyms1-dev libfontconfig1-dev libcairo2-dev libfreetype6-dev libpango1.0-dev \
-            libgtkmm-3.0-dev libsqlite3-dev
+            libgtkmm-3.0-dev libsqlite3-dev lv2-dev lilv-utils sord-utils
       - name: Build
         run: |
           set -e
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build --target asr10 asr10-cli
+          cmake -S lv2 -B build-lv2 -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-lv2
           cmake -S plugin -B build-vst -G Ninja -DCMAKE_BUILD_TYPE=Release -DASR10_VST_TESTHOST=ON
           cmake --build build-vst --target ASR10 minihost
       - name: Package
@@ -47,7 +49,23 @@ jobs:
           # the plug-in loads in a host and renders (silence without ROMs)
           H=$(find build-vst -name minihost -type f -perm -u+x | head -1)
           "$H" "$P/VST3/ASR10.vst3" /tmp/out.wav 1
+      - name: Check the LV2
+        run: |
+          set -e
+          B=build-lv2/asr10.lv2
+          file "$B/asr10_lv2.so" | grep -q 'ARM aarch64'
+          # the bundle's RDF is valid against the LV2 ontologies
+          sord_validate $(find /usr/lib/lv2 -name '*.ttl') "$B"/*.ttl
+          # lilv sees exactly our plug-in, and it instantiates, runs and cleans up
+          mkdir -p lv2path && cp -R "$B" lv2path/
+          test "$(LV2_PATH=$PWD/lv2path lv2ls)" = "https://github.com/maarthome/Ensoniq-ASR-10-Emulator#asr10"
+          LV2_PATH=$PWD/lv2path lv2info "https://github.com/maarthome/Ensoniq-ASR-10-Emulator#asr10" > /dev/null
+          LV2_PATH=$PWD/lv2path lv2bench
       - uses: actions/upload-artifact@v4
         with:
           name: ASR10-Linux-aarch64
           path: dist/ASR10-Emulator-Linux-aarch64.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ASR10-LV2-aarch64
+          path: build-lv2/asr10.lv2

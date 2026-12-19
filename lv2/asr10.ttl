@@ -1,0 +1,117 @@
+@prefix atom:  <http://lv2plug.in/ns/ext/atom#> .
+@prefix doap:  <http://usefulinc.com/ns/doap#> .
+@prefix foaf:  <http://xmlns.com/foaf/0.1/> .
+@prefix lv2:   <http://lv2plug.in/ns/lv2core#> .
+@prefix midi:  <http://lv2plug.in/ns/ext/midi#> .
+@prefix patch: <http://lv2plug.in/ns/ext/patch#> .
+@prefix pg:    <http://lv2plug.in/ns/ext/port-groups#> .
+@prefix props: <http://lv2plug.in/ns/ext/port-props#> .
+@prefix rdf:   <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix state: <http://lv2plug.in/ns/ext/state#> .
+@prefix units: <http://lv2plug.in/ns/extensions/units#> .
+@prefix urid:  <http://lv2plug.in/ns/ext/urid#> .
+
+<https://github.com/maarthome/Ensoniq-ASR-10-Emulator>
+    a doap:Project ;
+    doap:name "Ensoniq ASR-10 Emulator" ;
+    doap:license <https://www.gnu.org/licenses/gpl-3.0.html> .
+
+<https://github.com/maarthome/Ensoniq-ASR-10-Emulator#floppy>
+    a lv2:Parameter ;
+    rdfs:label "Disk image" ;
+    rdfs:range atom:Path .
+
+<https://github.com/maarthome/Ensoniq-ASR-10-Emulator#asr10>
+    a lv2:Plugin , lv2:InstrumentPlugin ;
+    doap:name "ASR-10 Emulator" ;
+    doap:license <https://www.gnu.org/licenses/gpl-3.0.html> ;
+    lv2:project <https://github.com/maarthome/Ensoniq-ASR-10-Emulator> ;
+    lv2:requiredFeature urid:map ;
+    lv2:optionalFeature lv2:hardRTCapable ;
+    lv2:extensionData state:interface ;
+    patch:writable <https://github.com/maarthome/Ensoniq-ASR-10-Emulator#floppy> ;
+    rdfs:comment "Emulation of the Ensoniq ASR-10 sampling keyboard. Needs the ASR-10 ROMs and an OS disk image in the bundle's roms folder." ;
+
+    lv2:port [
+        a lv2:InputPort , atom:AtomPort ;
+        atom:bufferType atom:Sequence ;
+        atom:supports midi:MidiEvent , patch:Message ;
+        lv2:designation lv2:control ;
+        lv2:index 0 ;
+        lv2:symbol "control" ;
+        lv2:name "Control"
+    ] , [
+        a lv2:OutputPort , atom:AtomPort ;
+        atom:bufferType atom:Sequence ;
+        atom:supports midi:MidiEvent , patch:Message ;
+        lv2:index 1 ;
+        lv2:symbol "notify" ;
+        lv2:name "Notify"
+    ] , [
+        a lv2:InputPort , lv2:AudioPort ;
+        lv2:index 2 ;
+        lv2:symbol "in_l" ;
+        lv2:name "Input L" ;
+        lv2:portProperty lv2:connectionOptional
+    ] , [
+        a lv2:InputPort , lv2:AudioPort ;
+        lv2:index 3 ;
+        lv2:symbol "in_r" ;
+        lv2:name "Input R" ;
+        lv2:portProperty lv2:connectionOptional
+    ] , [
+        a lv2:OutputPort , lv2:AudioPort ;
+        lv2:index 4 ;
+        lv2:symbol "out_l" ;
+        lv2:name "Main Out L"
+    ] , [
+        a lv2:OutputPort , lv2:AudioPort ;
+        lv2:index 5 ;
+        lv2:symbol "out_r" ;
+        lv2:name "Main Out R"
+    ] , [
+        a lv2:OutputPort , lv2:AudioPort ;
+        lv2:index 6 ;
+        lv2:symbol "aux1_l" ;
+        lv2:name "Aux 1 L" ;
+        lv2:portProperty lv2:connectionOptional
+    ] , [
+        a lv2:OutputPort , lv2:AudioPort ;
+        lv2:index 7 ;
+        lv2:symbol "aux1_r" ;
+        lv2:name "Aux 1 R" ;
+        lv2:portProperty lv2:connectionOptional
+    ] , [
+        a lv2:OutputPort , lv2:AudioPort ;
+        lv2:index 8 ;
+        lv2:symbol "aux2_l" ;
+        lv2:name "Aux 2 L" ;
+        lv2:portProperty lv2:connectionOptional
+    ] , [
+        a lv2:OutputPort , lv2:AudioPort ;
+        lv2:index 9 ;
+        lv2:symbol "aux2_r" ;
+        lv2:name "Aux 2 R" ;
+        lv2:portProperty lv2:connectionOptional
+    ] , [
+        a lv2:OutputPort , lv2:AudioPort ;
+        lv2:index 10 ;
+        lv2:symbol "aux3_l" ;
+        lv2:name "Aux 3 L" ;
+        lv2:portProperty lv2:connectionOptional
+    ] , [
+        a lv2:OutputPort , lv2:AudioPort ;
+        lv2:index 11 ;
+        lv2:symbol "aux3_r" ;
+        lv2:name "Aux 3 R" ;
+        lv2:portProperty lv2:connectionOptional
+    ] , [
+        a lv2:InputPort , lv2:ControlPort ;
+        lv2:index 12 ;
+        lv2:symbol "input_level" ;
+        lv2:name "Input Level" ;
+        lv2:default 0.6667 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 1.0
+    ] .
