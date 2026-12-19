@@ -562,10 +562,14 @@ static int idle(LV2UI_Handle handle) {
                     const int cmd = ui->bar.click(bx, by, ui->text, used);
                     if (cmd != MenuBar::CMD_NONE) { do_command(ui, cmd); ui->need_full = true; break; }
                     if (used) { ui->need_full = true; break; }
-                    if (ui->page) {                         // a page is covering the panel
+                    if (ui->page) {
+                        // A page is laid out with area.y = menu_h, so its rectangles are in
+                        // surface coordinates: click it with by, not the panel's py. (Getting
+                        // this wrong put every hit one menu bar too high - wide enough to still
+                        // land on a drive card, not on the Close button.)
                         std::string path; int id = 0;
                         if (ui->page == 1) {
-                            switch (ui->floppy.click(bx, py, path)) {
+                            switch (ui->floppy.click(bx, by, path)) {
                                 case FloppyPage::INSERT: ui->api->insert_disk(ui->plugin, path.c_str());
                                                          ui->page = 0; break;
                                 case FloppyPage::EJECT:  ui->api->eject_disk(ui->plugin); break;
@@ -575,7 +579,7 @@ static int idle(LV2UI_Handle handle) {
                                 default: break;
                             }
                         } else {
-                            switch (ui->scsi.click(bx, py, path, id)) {
+                            switch (ui->scsi.click(bx, by, path, id)) {
                                 case ScsiPage::MOUNT:   ui->api->mount_scsi(ui->plugin, id, path.c_str(),
                                                                             ui->scsi.mount_type()); break;
                                 case ScsiPage::UNMOUNT: ui->api->unmount_scsi(ui->plugin, id); break;
