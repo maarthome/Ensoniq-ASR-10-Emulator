@@ -18,7 +18,8 @@ def pct(v, total): return round(100.0 * v / total, 4)
 code2sym = {code: sym for sym, _, code in BUTTONS}
 
 html = ['<div class="mod-pedal mod-asr10" mod-instance-id="{{{instanceID}}}">',
-        '  <div class="asr10-face" style="background-image:url({{{ns}}}/panel.png)">']
+        '  <div class="asr10-face" style="background-image:'
+        'url({{{ns}}}/panel.png),url({{{ns}}}panel.png)">']
 
 # ---- display: a canvas over the glass, drawn from the output ports
 d = G["display"]
