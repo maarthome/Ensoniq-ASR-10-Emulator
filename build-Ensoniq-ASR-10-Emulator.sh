@@ -2,20 +2,22 @@
 # Builds the Ensoniq ASR-10 Emulator on a Raspberry Pi 5 running Debian trixie (aarch64).
 # Builds only; it installs nothing. Use deploy-Ensoniq-ASR-10-Emulator.sh for that.
 #
-#   ./build-Ensoniq-ASR-10-Emulator.sh            program, CLI, LV2 and VST3, for the Pi 5
+#   ./build-Ensoniq-ASR-10-Emulator.sh            the LV2 plug-in (the default)
+#   ./build-Ensoniq-ASR-10-Emulator.sh --all      LV2 + standalone + VST3
 #   ./build-Ensoniq-ASR-10-Emulator.sh -?         what the arguments do
 #
-# Output:  build/asr10, build/asr10-cli
-#          build-lv2/asr10.lv2            (for pi-Stomp, Zynthian, PiPedal, the dev Pi 5)
-#          build-vst/VST3/Release/ASR10.vst3
+# Output:  build-lv2/asr10.lv2            (for pi-Stomp, Zynthian, PiPedal, the dev Pi 5)
+#          build/asr10, build/asr10-cli   (--standalone)
+#          build-vst/VST3/Release/ASR10.vst3   (--vst3)
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")" && pwd)
 JOBS=${JOBS:-4}
 TARGET=pi5
-WANT_VST3=1
-WANT_APP=1
-WANT_LV2=1
+WANT_LV2=1          # the default build is the LV2 alone
+WANT_APP=0
+WANT_VST3=0
+PICKED=0            # a format argument was given: build exactly what was named
 BUNDLED_SDL=0
 DO_DEPS=0
 DO_CLEAN=0
@@ -26,21 +28,24 @@ usage() {
     cat <<'USAGE'
 build-Ensoniq-ASR-10-Emulator.sh - build the ASR-10 emulator on a Raspberry Pi (aarch64)
 
-  (no arguments)   Build everything for the Pi 5: the program (asr10), the command-line
-                   version (asr10-cli), the LV2 plug-in (asr10.lv2) and the VST3
-                   plug-in (ASR10.vst3).
+  (no arguments)   Build the LV2 plug-in (asr10.lv2) for the Pi 5, and nothing else.
+                   That is what the pi-Stomp, the Zynthian and the PiPedal load, and
+                   it needs only the LV2 headers and the emulator core, so it is the
+                   quick build.
+
+  Formats (combine them freely; naming any one drops the LV2 default):
+  --lv2            The LV2 plug-in (asr10.lv2).
+  --standalone     The program (asr10) and the command-line version (asr10-cli).
+  --vst3           The VST3 plug-in (ASR10.vst3). The slow one: it is the only part
+                   that pulls in the Steinberg SDK and VSTGUI.
+  --all            All three.
+                   There is no CLAP: the repository has no CLAP target at all.
 
   --deps           Install the build dependencies with apt first (needs sudo). Debian
                    trixie / Raspberry Pi OS trixie package names.
   --pi4            Build for a Raspberry Pi 4 (Cortex-A72) instead of the Pi 5
                    (Cortex-A76). 64-bit only; the Pi 5 is the default.
   --generic        No -mcpu tuning at all: the result runs on any aarch64 board.
-  --app-only       Build only the program and the command-line version.
-  --lv2-only       Build only the LV2 plug-in. This is the quick one: the LV2 needs
-                   nothing but the LV2 headers and the emulator core.
-  --vst3-only      Build only the VST3 plug-in.
-  --no-vst3        Everything except the VST3. Much faster: the VST3 is the only
-                   part that drags in the Steinberg SDK and VSTGUI.
   --bundled-sdl    Download SDL2 and link it statically into the program, instead of
                    using the system libsdl2. Slower, but the program then carries its
                    own SDL2.
@@ -62,10 +67,13 @@ while [ $# -gt 0 ]; do
         --deps) DO_DEPS=1 ;;
         --pi4) TARGET=pi4 ;;
         --generic) TARGET=generic ;;
-        --app-only) WANT_VST3=0; WANT_LV2=0 ;;
-        --lv2-only) WANT_APP=0; WANT_VST3=0 ;;
-        --vst3-only) WANT_APP=0; WANT_LV2=0 ;;
-        --no-vst3) WANT_VST3=0 ;;
+        --lv2)        [ $PICKED = 0 ] && { WANT_LV2=0; PICKED=1; }; WANT_LV2=1 ;;
+        --standalone) [ $PICKED = 0 ] && { WANT_LV2=0; PICKED=1; }; WANT_APP=1 ;;
+        --vst3)       [ $PICKED = 0 ] && { WANT_LV2=0; PICKED=1; }; WANT_VST3=1 ;;
+        --all)        PICKED=1; WANT_LV2=1; WANT_APP=1; WANT_VST3=1 ;;
+        --clap)
+            echo "There is no CLAP in this repository: nothing to build for --clap." >&2
+            exit 2 ;;
         --bundled-sdl) BUNDLED_SDL=1 ;;
         --validator) RUN_VALIDATOR=1 ;;
         --package) DO_PACKAGE=1 ;;
@@ -82,6 +90,12 @@ if [ "$ARCH" != aarch64 ]; then
     echo "This script is for 64-bit ARM (aarch64); this machine reports $ARCH." >&2
     echo "On a Pi, a 32-bit userland will not do: install the 64-bit OS." >&2
     exit 1
+fi
+
+if [ "$DO_PACKAGE" = 1 ] && { [ "$WANT_APP" != 1 ] || [ "$WANT_VST3" != 1 ]; }; then
+    echo "--package packs the program together with the VST3, so it needs both:" >&2
+    echo "use --all, or --standalone --vst3, alongside --package." >&2
+    exit 2
 fi
 
 case "$TARGET" in
@@ -117,6 +131,15 @@ fi
 
 CFLAGS_COMMON="-O3 $TUNE"
 
+if [ "$WANT_LV2" = 1 ]; then
+    echo "--- the LV2 plug-in ---"
+    cmake -S "$ROOT/lv2" -B "$ROOT/build-lv2" $GEN \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_C_FLAGS_RELEASE="$CFLAGS_COMMON" \
+        -DCMAKE_CXX_FLAGS_RELEASE="$CFLAGS_COMMON"
+    cmake --build "$ROOT/build-lv2" -j "$JOBS"
+fi
+
 if [ "$WANT_APP" = 1 ]; then
     echo "--- the program and the command-line version ---"
     cmake -S "$ROOT" -B "$ROOT/build" $GEN \
@@ -126,15 +149,6 @@ if [ "$WANT_APP" = 1 ]; then
         -DASR10_GUI=ON \
         -DASR10_BUNDLED_SDL=$( [ "$BUNDLED_SDL" = 1 ] && echo ON || echo OFF )
     cmake --build "$ROOT/build" -j "$JOBS" --target asr10 asr10-cli
-fi
-
-if [ "$WANT_LV2" = 1 ]; then
-    echo "--- the LV2 plug-in ---"
-    cmake -S "$ROOT/lv2" -B "$ROOT/build-lv2" $GEN \
-        -DCMAKE_BUILD_TYPE=Release \
-        -DCMAKE_C_FLAGS_RELEASE="$CFLAGS_COMMON" \
-        -DCMAKE_CXX_FLAGS_RELEASE="$CFLAGS_COMMON"
-    cmake --build "$ROOT/build-lv2" -j "$JOBS"
 fi
 
 if [ "$WANT_VST3" = 1 ]; then
@@ -155,14 +169,15 @@ fi
 
 echo
 echo "=== done ==="
+[ "$WANT_LV2"  = 1 ] && echo "  LV2:      $ROOT/build-lv2/asr10.lv2"
 [ "$WANT_APP"  = 1 ] && echo "  program:  $ROOT/build/asr10"
 [ "$WANT_APP"  = 1 ] && echo "  cli:      $ROOT/build/asr10-cli"
-[ "$WANT_LV2"  = 1 ] && echo "  LV2:      $ROOT/build-lv2/asr10.lv2"
 if [ "$WANT_VST3" = 1 ]; then
     V=$(find "$ROOT/build-vst" -maxdepth 4 -name "ASR10.vst3" -type d | head -1)
     echo "  VST3:     ${V:-(not found)}"
     [ -n "$V" ] && find "$V" -name "*.so" -printf "  so:       %p\n"
 fi
 echo
-echo "The ROMs and an OS disk image are not in the repository: put them in $ROOT/roms"
-echo "before starting the program (see roms/README.txt)."
+echo "The ROMs and an OS disk image are not in the repository. Put asr_lo.bin, asr_hi.bin"
+echo "and an OS disk in $ROOT/roms (see roms/README.txt); for the"
+echo "plug-ins, deploy them with --with-roms so they travel with the bundle."

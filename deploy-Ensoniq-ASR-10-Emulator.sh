@@ -25,7 +25,8 @@ ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps"
 
 DO_DEV=1 DO_PISTOMP=1 DO_ZYNTHIAN=1 DO_PIPEDAL=1
 PICKED=0
-WANT_LV2=1 WANT_APP=1 WANT_VST3=1
+WANT_LV2=1 WANT_APP=0 WANT_VST3=0    # the default is the LV2 alone, as in the build script
+FPICKED=0
 DO_REMOVE=0 WITH_ROMS=0
 APPDIR="$APPDIR_DEFAULT"
 
@@ -33,19 +34,21 @@ usage() {
     cat <<USAGE
 deploy-Ensoniq-ASR-10-Emulator.sh - install the built ASR-10 emulator
 
-  (no arguments)   Install on every device this repo supports: the LV2 plug-in on the
-                   pi-Stomp, the Zynthian, the PiPedal and the development Pi 5, and
-                   the program and the VST3 on the development Pi 5.
+  (no arguments)   Install the LV2 plug-in on every device: the pi-Stomp, the
+                   Zynthian, the PiPedal and the development Pi 5. Nothing else,
+                   matching the build script's default.
 
-  --dev-pi5        Only the development Pi 5 (program, VST3 and LV2).
+  --dev-pi5        Only the development Pi 5.
   --pistomp        Only the pi-Stomp (LV2).
   --zynthian       Only the Zynthian (LV2).
   --pipedal        Only the PiPedal (LV2).
                    These four can be combined; naming any of them turns the others off.
 
-  --lv2-only       Only the LV2 plug-in, everywhere.
-  --app-only       Only the program and the menu entry (development Pi 5).
-  --vst3-only      Only the VST3 plug-in (development Pi 5).
+  Formats (combine them freely; naming any one drops the LV2 default):
+  --lv2            The LV2 plug-in.
+  --standalone     The program and the menu entry (development Pi 5 only).
+  --vst3           The VST3 plug-in (development Pi 5 only).
+  --all            All three.
   --with-roms      Also copy roms/ into each installed LV2 bundle. Off by default:
                    the ROMs are yours, not the repository's, and they are big.
   --prefix DIR     Where the program folder goes (default $APPDIR_DEFAULT).
@@ -78,9 +81,13 @@ while [ $# -gt 0 ]; do
         --pistomp)   [ $PICKED = 0 ] && { DO_DEV=0 DO_PISTOMP=0 DO_ZYNTHIAN=0 DO_PIPEDAL=0; PICKED=1; }; DO_PISTOMP=1 ;;
         --zynthian)  [ $PICKED = 0 ] && { DO_DEV=0 DO_PISTOMP=0 DO_ZYNTHIAN=0 DO_PIPEDAL=0; PICKED=1; }; DO_ZYNTHIAN=1 ;;
         --pipedal)   [ $PICKED = 0 ] && { DO_DEV=0 DO_PISTOMP=0 DO_ZYNTHIAN=0 DO_PIPEDAL=0; PICKED=1; }; DO_PIPEDAL=1 ;;
-        --lv2-only)  WANT_APP=0; WANT_VST3=0 ;;
-        --app-only)  WANT_LV2=0; WANT_VST3=0 ;;
-        --vst3-only) WANT_LV2=0; WANT_APP=0 ;;
+        --lv2)        [ $FPICKED = 0 ] && { WANT_LV2=0; FPICKED=1; }; WANT_LV2=1 ;;
+        --standalone) [ $FPICKED = 0 ] && { WANT_LV2=0; FPICKED=1; }; WANT_APP=1 ;;
+        --vst3)       [ $FPICKED = 0 ] && { WANT_LV2=0; FPICKED=1; }; WANT_VST3=1 ;;
+        --all)        FPICKED=1; WANT_LV2=1; WANT_APP=1; WANT_VST3=1 ;;
+        --clap)
+            echo "There is no CLAP in this repository: nothing to deploy for --clap." >&2
+            exit 2 ;;
         --with-roms) WITH_ROMS=1 ;;
         --prefix) shift; APPDIR=${1:?--prefix needs a directory} ;;
         --remove) DO_REMOVE=1 ;;

@@ -7,10 +7,21 @@ Linux builds are untouched.
 ## Build
 
 ```
-./build-Ensoniq-ASR-10-Emulator.sh --deps     # once, to install the apt packages
-./build-Ensoniq-ASR-10-Emulator.sh            # program + CLI + LV2 + VST3
-./build-Ensoniq-ASR-10-Emulator.sh --lv2-only # just the LV2: a couple of minutes
+./build-Ensoniq-ASR-10-Emulator.sh --deps        # once, to install the apt packages
+./build-Ensoniq-ASR-10-Emulator.sh               # the LV2 alone (the default)
+./build-Ensoniq-ASR-10-Emulator.sh --all         # LV2 + standalone + VST3
+./build-Ensoniq-ASR-10-Emulator.sh --standalone  # just the program and the CLI
+./build-Ensoniq-ASR-10-Emulator.sh --vst3        # just the VST3
 ```
+
+**The default build is the LV2 and nothing else** — that is what the pi-Stomp, the
+Zynthian and the PiPedal load, and it takes a couple of minutes. The format arguments
+combine freely, and naming any one of them drops the LV2 default, so
+`--standalone --vst3` builds those two and no LV2. `deploy` takes the same four
+arguments and has the same default.
+
+There is **no CLAP**: the repository has no CLAP target at all, so `--clap` is
+refused rather than quietly doing nothing.
 
 `-?` lists every argument. `./deploy-Ensoniq-ASR-10-Emulator.sh` installs the result;
 its `-?` also prints where each file goes.
@@ -21,12 +32,12 @@ start the program — see `roms/README.txt`.
 
 ## What runs on a Pi 5
 
-| Target | Notes |
-|---|---|
-| `asr10` | the program, SDL2 front end, ALSA / PulseAudio / JACK through RtAudio |
-| `asr10-cli` | the headless runner |
-| `asr10.lv2` | the LV2 instrument, for pi-Stomp, Zynthian, PiPedal and the dev Pi 5 |
-| `ASR10.vst3` | the VST3 instrument, bundle folder `Contents/aarch64-linux` |
+| Target | Argument | Notes |
+|---|---|---|
+| `asr10.lv2` | *(default)*, `--lv2` | the LV2 instrument: pi-Stomp, Zynthian, PiPedal, dev Pi 5 |
+| `asr10` | `--standalone` | the program, SDL2 front end, ALSA / PulseAudio / JACK via RtAudio |
+| `asr10-cli` | `--standalone` | the headless runner |
+| `ASR10.vst3` | `--vst3` | the VST3 instrument, bundle folder `Contents/aarch64-linux` |
 
 Nothing in the emulator sources is x86-specific — no SSE intrinsics, no
 architecture-dependent code paths. The 68000 core (Musashi), the ES5506 / ES5510 DSP
@@ -50,8 +61,9 @@ and the disk handling all compile for aarch64 unchanged.
 ## Notes
 
 * **Memory.** The VST3 pulls in the Steinberg SDK, VSTGUI and a static SDL2. On a 4GB
-  Pi 5 four parallel jobs can be killed by the OOM killer; `JOBS=2` or `--app-only`
-  gets around it. The first VST3 build also clones the SDK, so it takes a while.
+  Pi 5 four parallel jobs can be killed by the OOM killer; `JOBS=2`, or simply not
+  asking for `--vst3`, gets around it. The first VST3 build also clones the SDK, so
+  it takes a while. The default LV2 build has none of this.
 * **The VST3 bundle folder.** The Steinberg SDK names it from `uname -m`, so a build
   on the Pi gives `Contents/aarch64-linux` with no help needed. Only a *cross*-build
   from an x86_64 machine mislabels it, and then `CROSS_COMPILE=aarch64-linux-gnu-`
@@ -102,8 +114,9 @@ workflow does all of that on every push.
 ### Install
 
 ```
-./deploy-Ensoniq-ASR-10-Emulator.sh              # all four devices
-./deploy-Ensoniq-ASR-10-Emulator.sh --zynthian   # just one
+./deploy-Ensoniq-ASR-10-Emulator.sh              # the LV2, to all four devices
+./deploy-Ensoniq-ASR-10-Emulator.sh --zynthian   # the LV2, to one device
+./deploy-Ensoniq-ASR-10-Emulator.sh --dev-pi5 --all
 ```
 
 `-?` prints the exact path per device. Devices that cannot be reached over ssh are

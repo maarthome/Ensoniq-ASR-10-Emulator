@@ -22,15 +22,21 @@ jobs:
             libx11-xcb-dev libxcb-util-dev libxcb-cursor-dev libxcb-xkb-dev libxkbcommon-x11-dev \
             libxcb-keysyms1-dev libfontconfig1-dev libcairo2-dev libfreetype6-dev libpango1.0-dev \
             libgtkmm-3.0-dev libsqlite3-dev lv2-dev lilv-utils sordi
-      - name: Build
+      - name: Default build is the LV2 alone
         run: |
           set -e
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --target asr10 asr10-cli
-          cmake -S lv2 -B build-lv2 -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build-lv2
+          ./build-Ensoniq-ASR-10-Emulator.sh --generic
+          test -d build-lv2/asr10.lv2            # the LV2 was built
+          test ! -d build                        # the standalone was not
+          test ! -d build-vst                    # and neither was the VST3
+          ./build-Ensoniq-ASR-10-Emulator.sh --clap && exit 1 || true   # no CLAP here
+      - name: Build everything through the build script
+        run: |
+          set -e
+          ./build-Ensoniq-ASR-10-Emulator.sh --all --generic
+          # the VST3 test host is not something the build script makes
           cmake -S plugin -B build-vst -G Ninja -DCMAKE_BUILD_TYPE=Release -DASR10_VST_TESTHOST=ON
-          cmake --build build-vst --target ASR10 minihost
+          cmake --build build-vst --target minihost
       - name: Package
         run: |
           VST=$(find build-vst -maxdepth 4 -name ASR10.vst3 -type d | head -1)
