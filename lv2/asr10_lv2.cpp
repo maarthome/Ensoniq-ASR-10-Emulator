@@ -57,6 +57,9 @@ struct Asr10Lv2 {
     float last_ctl[P_N];               // what we last saw there
     float *out_ctl[P_N] = {};          // the output control ports
 
+    double rate = 48000;
+    int disp_countdown = 0;      // frames until the display ports are refreshed again
+    int disp_period = 2400;      // ~20 Hz: snapshot() is far too heavy for every cycle
     float last_level = -1, last_volume = -1, last_data = -1;
     float ui_volume = 1.0f, ui_data = 0.5f;   // slider positions, for the UI and for the host
     uint32_t last_updates = ~0u;
@@ -142,6 +145,8 @@ static LV2_Handle instantiate(const LV2_Descriptor *, double rate,
     } else self->booted = true;
 
     self->engine.set_sample_rate(rate);
+    self->rate = rate > 0 ? rate : 48000;
+    self->disp_period = (int)(self->rate / 20.0);     // refresh the display ports at 20 Hz
     return (LV2_Handle)self;
 }
 
@@ -265,7 +270,16 @@ static void run(LV2_Handle instance, uint32_t n_samples) {
         self->engine.process(outs, il, ir, (int)n_samples, self->midi_in, aux_active);
 
         // ---- the display, the annunciators and the instrument LEDs, for a host GUI
-        if (self->out_ctl[P_DISP01]) {
+        //
+        // Asr10Engine::snapshot() takes the engine's process-wide lock, copies the whole
+        // Panel (a std::deque and a std::function among it) and eleven std::strings, and
+        // swaps the CPU context in. That is far too much for the audio thread, so it runs
+        // at 20 Hz rather than every cycle - plenty for a display, and it keeps run()
+        // free of heap traffic the rest of the time. The X11 GUI does not use these ports
+        // at all; it reads the engine from its own thread.
+        self->disp_countdown -= (int)n_samples;
+        if (self->out_ctl[P_DISP01] && self->disp_countdown <= 0) {
+            self->disp_countdown = self->disp_period;
             EngineSnapshot snap = self->engine.snapshot();
             const Panel &pn = snap.panel;
             if ((uint32_t)pn.updates != self->last_updates) {

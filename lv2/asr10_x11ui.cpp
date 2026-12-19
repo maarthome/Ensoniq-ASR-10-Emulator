@@ -135,6 +135,8 @@ struct Asr10X11UI {
     float knob_start = 0; int knob_y0 = 0;
     bool power_held = false;
     bool need_full = true;
+    uint32_t settings_t = 0;        // check_settings() stats a file and takes the engine lock
+    uint32_t drawn_t = 0;           // last redraw: snapshot() competes with the audio thread
 };
 
 // ------------------------------------------------------------------ the menus
@@ -613,8 +615,22 @@ static int idle(LV2UI_Handle handle) {
             default: break;
         }
     }
+    // check_settings() stats the app's .cfg and takes the engine's lock, which the audio
+    // thread also wants: once a second, not every frame
+    const uint32_t t = now_ms();
+    if (t - ui->settings_t > 1000) { ui->settings_t = t; ui->api->check_settings(ui->plugin); }
+
     if ((ui->page == 1 && ui->floppy.animating()) || (ui->page == 2 && ui->scsi.animating()))
         ui->need_full = true;
+
+    // Every redraw calls snapshot(), which takes the engine's process-wide lock - the same
+    // one the audio thread needs each cycle. Hosts idle a UI as often as they please, so
+    // cap it at 25 Hz: past that it only steals the lock from the machine. An expose or a
+    // click still draws at once, so the GUI stays responsive.
+    const bool urgent = expose || ui->bar.is_open() || ui->page != 0;
+    if (!urgent && t - ui->drawn_t < 40) return 0;
+    ui->drawn_t = t;
+
     redraw(ui, expose || ui->need_full);
     ui->need_full = false;
     return 0;
