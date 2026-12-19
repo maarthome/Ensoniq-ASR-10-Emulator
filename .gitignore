@@ -15,5 +15,8 @@ scsi/*
 *.img
 *.iso
 *.bin
+*.hfe
+*.eda
+*.ede
 floppies/*
 !floppies/README.txt
