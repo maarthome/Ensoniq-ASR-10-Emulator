@@ -18,8 +18,7 @@ def pct(v, total): return round(100.0 * v / total, 4)
 code2sym = {code: sym for sym, _, code in BUTTONS}
 
 html = ['<div class="mod-pedal mod-asr10" mod-instance-id="{{{instanceID}}}">',
-        '  <div class="asr10-face" style="background-image:'
-        'url({{{ns}}}/panel.png),url({{{ns}}}panel.png)">']
+        '  <div class="asr10-face">']
 
 # ---- display: a canvas over the glass, drawn from the output ports
 d = G["display"]
@@ -56,14 +55,29 @@ html.append(f'    <div class="asr10-btn" mod-role="input-control-port" mod-port-
 html += ['  </div>', '</div>']
 (HERE / "modgui" / "asr10.html").write_text("\n".join(html) + "\n")
 
+# The faceplate goes into the stylesheet as a data URI. MOD serves the stylesheet itself,
+# so there is no resource URL to resolve and nothing to get wrong - two attempts at guessing
+# how the GUI should reach panel.png both ended with a transparent panel. Quantised to 256
+# colours first: visually identical on this artwork, a third of the bytes.
+import base64, subprocess, tempfile, os
+_png = HERE / "modgui" / "panel.png"
+_small = os.path.join(tempfile.gettempdir(), "asr10_panel_q.png")
+try:
+    subprocess.run(["convert", str(_png), "-strip", "-colors", "256", "PNG8:" + _small],
+                   check=True, capture_output=True)
+    _data = pathlib.Path(_small).read_bytes()
+except Exception:
+    _data = _png.read_bytes()
+PANEL_B64 = base64.b64encode(_data).decode()
+print(f"faceplate embedded: {len(_data)} bytes -> {len(PANEL_B64)} base64")
+
 css = f""".mod-asr10 {{ position: relative; width: {IW}px; height: {IH}px; }}
 .mod-asr10 .asr10-face {{
-    /* the image itself is set inline in the template, where {{{{{{ns}}}}}} names the
-       resource directory: a stylesheet is static and cannot resolve it */
     position: absolute; inset: 0;
     background-repeat: no-repeat;
     background-position: center;
     background-size: 100% 100%;
+    background-image: url(data:image/png;base64,{PANEL_B64});
 }}
 .mod-asr10 .asr10-vfd {{ position: absolute; pointer-events: none; }}
 .mod-asr10 .asr10-btn {{
