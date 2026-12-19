@@ -178,6 +178,7 @@ if [ "$WANT_VST3" = 1 ]; then
     [ -n "$V" ] && find "$V" -name "*.so" -printf "  so:       %p\n"
 fi
 echo
-echo "The ROMs and an OS disk image are not in the repository. Put asr_lo.bin, asr_hi.bin"
-echo "and an OS disk in $ROOT/roms (see roms/README.txt); for the"
-echo "plug-ins, deploy them with --with-roms so they travel with the bundle."
+echo "The ROMs are not in the repository. Put the firmware and an OS disk image in"
+echo "$ROOT/roms - the emulator takes asr_lo.bin + asr_hi.bin,"
+echo "or the original dump names, or an interleaved asr10_rom.bin (see roms/README.txt)."
+echo "deploy then copies them to each device on its own; -? says where they land."

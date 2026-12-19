@@ -125,9 +125,23 @@ rom_files() {
 N_ROMS=$(rom_files | wc -l)
 if [ "$WITH_ROMS" = 1 ] && [ "$N_ROMS" -gt 0 ]; then
     echo "ROMs: $N_ROMS file(s) in $ROOT/roms"
-    for want in asr_lo.bin asr_hi.bin; do
-        [ -f "$ROOT/roms/$want" ] || echo "  note: no $want - the plug-in needs it to boot" >&2
-    done
+    # the emulator takes any of three forms (Asr10::load_rom_dir in src/asr10.cpp)
+    if   [ -f "$ROOT/roms/asr_lo.bin" ] && [ -f "$ROOT/roms/asr_hi.bin" ]; then
+        echo "  firmware: asr_lo.bin + asr_hi.bin"
+    elif [ -f "$ROOT/roms/asr-648c-lo-1.5b.bin" ] && [ -f "$ROOT/roms/asr-65e0-hi-1.5b.bin" ]; then
+        echo "  firmware: the original dump names (asr-648c-lo / asr-65e0-hi)"
+    elif [ -f "$ROOT/roms/asr10_rom.bin" ]; then
+        echo "  firmware: asr10_rom.bin (interleaved)"
+    else
+        echo "  note: no firmware the emulator recognises. It takes asr_lo.bin + asr_hi.bin," >&2
+        echo "        or asr-648c-lo-1.5b.bin + asr-65e0-hi-1.5b.bin, or asr10_rom.bin." >&2
+        echo "        What is in roms/ now:" >&2
+        rom_files | while read -r f; do echo "          $(basename "$f")" >&2; done
+    fi
+    # an OS disk image, by extension: the emulator boots from whichever it finds
+    if ! rom_files | grep -qiE "\\.(img|hfe|eda|ede|iso)$"; then
+        echo "  note: no OS disk image (.img/.hfe/.eda/.ede) - the machine cannot boot without one" >&2
+    fi
 fi
 
 # stage a copy of the bundle with the ROMs in it, if asked
