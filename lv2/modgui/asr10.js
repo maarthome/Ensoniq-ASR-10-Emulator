@@ -6,7 +6,12 @@
 // the X11 one. The characters arrive on the disp01..disp22 output ports, the annunciators
 // packed two bits per legend on annun1..annun4.
 
-var ASR10 = (function () {
+function (event) {
+  // MOD reads this file as a single function expression, so everything has to live
+  // inside it: a top-level statement before the function makes the whole file fail to
+  // evaluate, and then none of this runs at all. The drawing module is built once and
+  // kept on window.
+  var ASR10 = window.__asr10_modgui || (window.__asr10_modgui = (function () {
   var CHARSET = [0x0000,0x4c3f,0x0220,0x4006,0x12ed,0x40db,0x2279,0x0400,0x40cf,0x40e6,0x3fc0,0x12c0,0x0800,0x00c0,0x4000,0x0c00,0x0c3f,0x0006,0x00db,0x00cf,0x00e6,0x00ed,0x00fd,0x0007,0x00ff,0x00ef,0x40ed,0x40fd,0x2400,0x00c8,0x0900,0x10a3,0x02bb,0x00f7,0x128f,0x0039,0x120f,0x00f9,0x00f1,0x00bd,0x00f6,0x1209,0x001e,0x2470,0x0038,0x0536,0x2136,0x003f,0x00f3,0x203f,0x20f3,0x00ed,0x1201,0x003e,0x0c30,0x2836,0x2d00,0x1500,0x0c09,0x4007,0x40ff,0x40ef,0x0000,0x0008];
   var LEGENDS = [{t:"LOAD",g:0,i:15,x:7.18,y:0,w:48.91,h:13},{t:"INST",g:0,i:14,x:64.16,y:0,w:38.32,h:13},{t:"MIDI",g:0,i:3,x:110.13,y:0,w:35.42,h:13},{t:"SYSTEM",g:0,i:12,x:152.56,y:0,w:65.5,h:13},{t:"LAYER",g:0,i:11,x:225.54,y:0,w:54.56,h:13},{t:"ENV",g:1,i:15,x:312.04,y:0,w:35.26,h:13},{t:"ODUB",g:1,i:14,x:350.5,y:0,w:51.61,h:13},{t:"REC",g:1,i:3,x:407.96,y:0,w:38.1,h:13},{t:"PLAY",g:1,i:12,x:452.68,y:0,w:44.15,h:13},{t:"STOP",g:1,i:11,x:504.57,y:0,w:43.78,h:13},{t:"CMD",g:0,i:13,x:7.18,y:14,w:41.11,h:13},{t:"SEQ",g:0,i:2,x:59.74,y:14,w:34.22,h:13},{t:"SONG",g:0,i:4,x:103.98,y:14,w:47.72,h:13},{t:"PITCH",g:0,i:10,x:163.65,y:14,w:49.05,h:13},{t:"FILTER",g:0,i:6,x:222.34,y:14,w:56.65,h:13},{t:"AMP",g:1,i:13,x:303.97,y:14,w:37.03,h:13},{t:"SONG",g:1,i:2,x:350.34,y:14,w:47.72,h:13},{t:"SEQ",g:1,i:4,x:410.96,y:14,w:34.22,h:13},{t:"STEP",g:1,i:10,x:455.58,y:14,w:42.66,h:13},{t:"REP",g:1,i:6,x:513.59,y:14,w:34.38,h:13},{t:"EDIT",g:0,i:5,x:7.18,y:28,w:42.56,h:13},{t:"MACRO",g:0,i:1,x:57.95,y:28,w:60.79,h:13},{t:"BANK",g:0,i:7,x:125.43,y:28,w:47.93,h:13},{t:"LFO",g:0,i:9,x:182.69,y:28,w:32.53,h:13},{t:"WAVE",g:0,i:8,x:222.43,y:28,w:47.85,h:13},{t:"TRACK",g:1,i:5,x:320.33,y:28,w:57.45,h:13},{t:"BAR",g:1,i:1,x:396.73,y:28,w:35.38,h:13},{t:"BEAT",g:1,i:7,x:445.52,y:28,w:44.95,h:13},{t:"CLOCK",g:1,i:9,x:492.9,y:28,w:58.5,h:13}];
   // glass and glyph metrics, from src/vfd.cpp
@@ -78,9 +83,8 @@ var ASR10 = (function () {
     }
   }
   return { draw: draw, GLASS_W: GLASS_W, GLASS_H: GLASS_H };
-})();
+  })());
 
-function (event) {
   var st = event.icon.data('asr10');
   if (!st) {
     st = { chars: new Array(22).fill(32), annun: new Array(32).fill(0), blink: true };
