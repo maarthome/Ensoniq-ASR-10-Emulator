@@ -30,6 +30,8 @@
 #define ASR10_URI "https://github.com/maarthome/Ensoniq-ASR-10-Emulator#asr10"
 #define ASR10_FLOPPY_URI ASR10_URI "#floppy"
 #define ASR10_STATE_URI  ASR10_URI "#machine"
+#define ASR10_SCSI_URI   ASR10_URI "#scsi"
+#define ASR10_SCSITYPE_URI ASR10_URI "#scsiTypes"
 
 #include "ports.inc"
 #include "asr10_ui_iface.h"
@@ -38,7 +40,7 @@ struct Urids {
     LV2_URID midi_event;
     LV2_URID atom_Path, atom_URID, atom_Object, atom_Sequence, atom_eventTransfer;
     LV2_URID patch_Set, patch_Get, patch_property, patch_value;
-    LV2_URID floppy, machine, atom_Chunk;
+    LV2_URID floppy, machine, scsi, scsi_types, atom_Chunk, atom_String;
 };
 
 struct Asr10Lv2 {
@@ -89,6 +91,9 @@ static void map_urids(Asr10Lv2 *self) {
     u.patch_value       = m->map(m->handle, LV2_PATCH__value);
     u.floppy            = m->map(m->handle, ASR10_FLOPPY_URI);
     u.machine           = m->map(m->handle, ASR10_STATE_URI);
+    u.scsi              = m->map(m->handle, ASR10_SCSI_URI);
+    u.scsi_types        = m->map(m->handle, ASR10_SCSITYPE_URI);
+    u.atom_String       = m->map(m->handle, LV2_ATOM__String);
 }
 
 // tell the host which disk is in the drive
@@ -339,6 +344,24 @@ static LV2_State_Status save(LV2_Handle instance, LV2_State_Store_Function store
     if (!fl.empty())
         store(handle, self->urids.floppy, fl.c_str(), (uint32_t)fl.size() + 1,
               self->urids.atom_Path, LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE);
+    // The SCSI drives: one line per SCSI ID, empty where nothing is mounted, so the IDs
+    // are kept. Without this the mounts were simply never saved, and restore() handed the
+    // engine the fresh instance's (empty) list back.
+    const std::vector<std::string> sp = self->engine.scsi_paths();
+    if (!sp.empty()) {
+        std::string joined;
+        for (size_t i = 0; i < sp.size(); ++i) { joined += sp[i]; if (i + 1 < sp.size()) joined += '\n'; }
+        store(handle, self->urids.scsi, joined.c_str(), (uint32_t)joined.size() + 1,
+              self->urids.atom_String, LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE);
+    }
+    // and how each image was mounted ("Mount as"), -1 = taken from the image
+    const std::vector<int> ty = self->engine.scsi_types();
+    if (!ty.empty()) {
+        std::string t;
+        for (size_t i = 0; i < ty.size(); ++i) { t += std::to_string(ty[i]); if (i + 1 < ty.size()) t += ','; }
+        store(handle, self->urids.scsi_types, t.c_str(), (uint32_t)t.size() + 1,
+              self->urids.atom_String, LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE);
+    }
     std::vector<uint8_t> st = self->engine.machine_state();
     if (!st.empty())
         store(handle, self->urids.machine, st.data(), (uint32_t)st.size(),
@@ -358,8 +381,35 @@ static LV2_State_Status restore(LV2_Handle instance, LV2_State_Retrieve_Function
     std::vector<uint8_t> machine;
     if (const void *p = retrieve(handle, self->urids.machine, &size, &type, &fl2))
         if (size) machine.assign((const uint8_t *)p, (const uint8_t *)p + size);
+    std::vector<std::string> scsi;
+    if (const void *p = retrieve(handle, self->urids.scsi, &size, &type, &fl2))
+        if (size) {
+            const std::string j((const char *)p, strnlen((const char *)p, size));
+            size_t a = 0;
+            for (;;) {
+                const size_t b = j.find('\n', a);
+                scsi.push_back(j.substr(a, b == std::string::npos ? std::string::npos : b - a));
+                if (b == std::string::npos) break;
+                a = b + 1;
+            }
+        }
+    std::vector<int> types;
+    if (const void *p = retrieve(handle, self->urids.scsi_types, &size, &type, &fl2))
+        if (size) {
+            const std::string j((const char *)p, strnlen((const char *)p, size));
+            size_t a = 0;
+            for (;;) {
+                const size_t b = j.find(',', a);
+                const std::string one = j.substr(a, b == std::string::npos ? std::string::npos : b - a);
+                types.push_back(one.empty() ? -1 : atoi(one.c_str()));
+                if (b == std::string::npos) break;
+                a = b + 1;
+            }
+        }
+
     self->floppy_path = floppy;
-    self->engine.restore(floppy, self->engine.scsi_paths(), machine);
+    if (!types.empty()) self->engine.set_scsi_types(types);   // the header says: before restore()
+    self->engine.restore(floppy, scsi, machine);
     (void)flags;
     return LV2_STATE_SUCCESS;
 }
