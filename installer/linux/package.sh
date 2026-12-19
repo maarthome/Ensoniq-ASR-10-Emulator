@@ -1,7 +1,7 @@
 #!/bin/sh
 # Puts the Linux package together from a build (see .github/workflows/linux.yml):
 #   <dist>/<SHORT>-Linux/                         the folder (the program runs from it, nothing to install)
-#   <dist>/<ZIPBASE>-Linux-x86_64.tar.gz          that folder, packed
+#   <dist>/<ZIPBASE>-Linux-<arch>.tar.gz          that folder, packed (x86_64, aarch64, armv7l...)
 #
 #   installer/linux/package.sh <app build dir> <VST3 bundle> <dist dir>
 # The ROMs, OS disks and disk images are never put in it.
@@ -9,6 +9,7 @@ set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 . "$ROOT/installer/product.conf"
+ARCH=${ARCH:-$(uname -m)}                     # x86_64 on a PC, aarch64 on a Raspberry Pi 5
 APPB=${1:?usage: $0 <app build dir> <VST3 bundle> <dist dir>}
 VST=${2:?}; DIST=${3:?}
 mkdir -p "$DIST"; DIST=$(cd "$DIST" && pwd)
@@ -30,5 +31,5 @@ cp "$ROOT"/LICENSES/*.txt "$ROOT/musashi/LICENSE-Musashi.txt" "$ROOT/third_party
    "$ROOT/third_party/rtaudio/RtAudio-LICENSE.txt" "$P/licenses/"
 rm -f "$P/licenses/NSIS-LICENSE.txt" "$P/licenses/AudioUnitSDK-LICENSE.txt"   # (Windows installer / macOS only)
 if find "$P" -iname "*.bin" -o -iname "*.img" -o -iname "*.iso" -o -iname "*.hfe" | grep .; then echo "ROM or disk image in the package"; exit 1; fi
-( cd "$DIST" && rm -f "$ZIPBASE-Linux-x86_64.tar.gz" && tar -czf "$ZIPBASE-Linux-x86_64.tar.gz" "$SHORT-Linux" )
-echo "Linux package: $DIST/$ZIPBASE-Linux-x86_64.tar.gz"
+( cd "$DIST" && rm -f "$ZIPBASE-Linux-$ARCH.tar.gz" && tar -czf "$ZIPBASE-Linux-$ARCH.tar.gz" "$SHORT-Linux" )
+echo "Linux package: $DIST/$ZIPBASE-Linux-$ARCH.tar.gz"

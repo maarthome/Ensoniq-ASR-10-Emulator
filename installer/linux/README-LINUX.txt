@@ -1,12 +1,13 @@
 %PRODUCT% %VERSION% FOR LINUX
 %LINE%
 
-For 64-bit PCs (x86_64) with a recent distribution (Ubuntu 22.04, Debian 12, Fedora 36 or later,
+For 64-bit PCs (x86_64) and 64-bit ARM boards such as the Raspberry Pi 5 (aarch64), with a recent
+distribution (Ubuntu 22.04, Debian 12/13, Raspberry Pi OS trixie, Fedora 36 or later,
 or any with glibc 2.35 or later). Sound through ALSA, PulseAudio, PipeWire or JACK; the window
 through X11 or Wayland. Nothing else to install.
 
 1. Unpack the folder anywhere (for example in your home folder):
-     tar xzf %ZIPBASE%-Linux-x86_64.tar.gz
+     tar xzf %ZIPBASE%-Linux-%ARCH%.tar.gz
 
 2. Copy into its "roms" folder your own ROMs and OS disk (they are not included):
      %ROM_LO%

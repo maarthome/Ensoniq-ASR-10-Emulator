@@ -1,0 +1,53 @@
+# Builds the Linux program, its command-line version and the VST3 plug-in for 64-bit ARM
+# (aarch64), the architecture of the Raspberry Pi 5, on a native ARM runner. This is the
+# check behind build-Ensoniq-ASR-10-Emulator.sh, which builds the same thing on the Pi itself.
+name: Linux ARM64
+on:
+  workflow_dispatch:
+  push:
+    branches: [ My_Changes ]
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q cmake ninja-build pkg-config \
+            libsdl2-dev libasound2-dev libpulse-dev libjack-jackd2-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxinerama-dev \
+            libxfixes-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl1-mesa-dev \
+            libgl1-mesa-dev libdbus-1-dev libudev-dev \
+            libx11-xcb-dev libxcb-util-dev libxcb-cursor-dev libxcb-xkb-dev libxkbcommon-x11-dev \
+            libxcb-keysyms1-dev libfontconfig1-dev libcairo2-dev libfreetype6-dev libpango1.0-dev \
+            libgtkmm-3.0-dev libsqlite3-dev
+      - name: Build
+        run: |
+          set -e
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target asr10 asr10-cli
+          cmake -S plugin -B build-vst -G Ninja -DCMAKE_BUILD_TYPE=Release -DASR10_VST_TESTHOST=ON
+          cmake --build build-vst --target ASR10 minihost
+      - name: Package
+        run: |
+          VST=$(find build-vst -maxdepth 4 -name ASR10.vst3 -type d | head -1)
+          installer/linux/package.sh build "$VST" dist
+      - name: Check
+        run: |
+          set -e
+          P=dist/ASR10-Linux
+          # everything really is aarch64, and the plug-in bundle uses the aarch64-linux folder
+          file "$P/asr10" | grep -q 'ARM aarch64'
+          test -d "$P/VST3/ASR10.vst3/Contents/aarch64-linux"
+          file "$P/VST3/ASR10.vst3/Contents/aarch64-linux/ASR10.so" | grep -q 'ARM aarch64'
+          ldd "$P/asr10"
+          # the program starts and stops without ROMs (it says it is missing them), with no display
+          (cd "$P" && SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy timeout 20 ./asr10 --quit-after 2 || true)
+          # the plug-in loads in a host and renders (silence without ROMs)
+          H=$(find build-vst -name minihost -type f -perm -u+x | head -1)
+          "$H" "$P/VST3/ASR10.vst3" /tmp/out.wav 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ASR10-Linux-aarch64
+          path: dist/ASR10-Emulator-Linux-aarch64.tar.gz
