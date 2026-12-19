@@ -50,6 +50,9 @@ for i in (1, 2, 3):
 add("input_level", "Input Level", "ctl_in", lo=0.0, hi=1.0, dflt=0.6667)
 add("volume", "Volume", "ctl_in", lo=0.0, hi=1.0, dflt=1.0)
 add("data", "Data Entry", "ctl_in", lo=0.0, hi=1.0, dflt=0.5)
+# Off by default in a plug-in: when on, the engine runs the machine ahead during disk
+# access using 40% of the block's time on top of the block, which xruns a shared graph.
+add("fast_disk", "Fast Disk Access", "toggle", dflt=0.0)
 for sym, name, code in BUTTONS:
     add(sym, name, "button", code=code)
 add("eject", "Eject Disk", "button", code=-1)
@@ -103,12 +106,15 @@ def block(i, sym, name, kind, kw):
         L += ["a lv2:InputPort , lv2:ControlPort"]
     elif kind == "ctl_out":
         L += ["a lv2:OutputPort , lv2:ControlPort"]
-    elif kind == "button":
+    elif kind in ("button", "toggle"):
         L += ["a lv2:InputPort , lv2:ControlPort"]
     L += [f"lv2:index {i}", f'lv2:symbol "{sym}"', f'lv2:name "{name}"']
     if kind == "button":
         L += ["lv2:default 0", "lv2:minimum 0", "lv2:maximum 1",
               "lv2:portProperty lv2:toggled , props:trigger"]
+    if kind == "toggle":
+        L += [f"lv2:default {kw.get('dflt', 0)}", "lv2:minimum 0", "lv2:maximum 1",
+              "lv2:portProperty lv2:toggled"]
     if kind in ("ctl_in", "ctl_out"):
         L += [f"lv2:default {kw.get('dflt', kw.get('lo', 0))}",
               f"lv2:minimum {kw['lo']}", f"lv2:maximum {kw['hi']}"]

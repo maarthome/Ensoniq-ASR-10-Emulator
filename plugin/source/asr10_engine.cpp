@@ -359,7 +359,7 @@ void Asr10Engine::apply_settings(Asr10 &a, bool first) {
     Settings st; st.load(cfg);
     lcd_ = st.lcd;
     colour_ = st.colour;
-    fast_disk_ = st.fast_disk;
+    if (!fast_disk_set_) fast_disk_ = st.fast_disk;
     if (first && !input_level_set_) input_level_ = st.input_level;   // the app's Input Level pot
     a.input_gain.store(input_level_gain(input_level_.load()));
     if (st.di10() != a.di10) {                 // DI-10 fitted or removed in the app: the OS looks for it at start

@@ -75,6 +75,12 @@ public:
     float input_level() const { return input_level_.load(); }
     void set_input_level(float v);
     void power_reset();
+    // Fast disk access: while the disk is busy the machine is also run ahead, for up to 40%
+    // of the block's wall-clock time on top of the block itself. A stand-alone program can
+    // afford that; a plug-in sharing the graph with others cannot, so a host can turn it off
+    // and its choice then wins over the app's setting.
+    void set_fast_disk(bool on) { fast_disk_set_ = true; fast_disk_ = on; }
+    bool fast_disk() const { return fast_disk_; }
 
     // state saved with the host project
     std::string floppy_path() const;
@@ -117,6 +123,7 @@ private:
     std::atomic<bool> lcd_{false};
     std::atomic<int> colour_{0};
     bool fast_disk_ = true;                        // fast disk access (the app's option)
+    bool fast_disk_set_ = false;                   // set by the host (do not take the app's value)
     bool turbo_prev_ = false;                      // the last block ran ahead (sound faded out)
     std::atomic<int64_t> ctl_touch_ms_{-100000};  // last move of a slider or wheel (no fast disk access shortly after)
     std::atomic<float> input_level_{2.0f / 3};

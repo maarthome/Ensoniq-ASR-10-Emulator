@@ -62,7 +62,7 @@ struct Asr10Lv2 {
     double rate = 48000;
     int disp_countdown = 0;      // frames until the display ports are refreshed again
     int disp_period = 2400;      // ~20 Hz: snapshot() is far too heavy for every cycle
-    float last_level = -1, last_volume = -1, last_data = -1;
+    float last_level = -1, last_volume = -1, last_data = -1, last_fast = -1;
     float ui_volume = 1.0f, ui_data = 0.5f;   // slider positions, for the UI and for the host
     uint32_t last_updates = ~0u;
     std::string floppy_path;          // what the host asked for / what is in the drive
@@ -152,6 +152,7 @@ static LV2_Handle instantiate(const LV2_Descriptor *, double rate,
     self->engine.set_sample_rate(rate);
     self->rate = rate > 0 ? rate : 48000;
     self->disp_period = (int)(self->rate / 20.0);     // refresh the display ports at 20 Hz
+    self->engine.set_fast_disk(false);               // a plug-in cannot overrun its block
     return (LV2_Handle)self;
 }
 
@@ -235,6 +236,17 @@ static void run(LV2_Handle instance, uint32_t n_samples) {
                 self->last_data = *p; self->ui_data = *p;
                 // 8..720: the same travel the stand-alone program and the VST3 editor use
                 self->engine.analog(Asr10::AN_DATA, (uint16_t)(8 + *p * (720 - 8)));
+            }
+        }
+
+        // Fast disk access. Off unless the host asks for it: with it on, the engine runs the
+        // machine ahead during disk access for 40% of the block's time on top of the block,
+        // which a graph shared with other plug-ins cannot absorb - it shows up as xruns a few
+        // seconds after loading, while the ASR-10 boots off its disk.
+        if (const float *p = self->ctl[P_FAST_DISK]) {
+            if (*p != self->last_fast) {
+                self->last_fast = *p;
+                self->engine.set_fast_disk(*p >= 0.5f);
             }
         }
 
