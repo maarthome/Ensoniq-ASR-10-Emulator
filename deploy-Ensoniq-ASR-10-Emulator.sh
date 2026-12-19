@@ -13,13 +13,13 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 
 # ---- devices: name | ssh target | LV2 directory
 #      (the dev Pi 5 is this machine, so it has no ssh target)
-# One path everywhere: /usr/local/lib/lv2. The bundle carries its own roms, scsi and
-# floppies folders, so a device has everything in the one place.
-LV2DIR="/usr/local/lib/lv2"
-DEV_LV2="$LV2DIR"
-PISTOMP_HOST="pistomp@pistomp.local";  PISTOMP_LV2="$LV2DIR"
-ZYNTHIAN_HOST="root@zynthian.local";   ZYNTHIAN_LV2="$LV2DIR"
-PIPEDAL_HOST="pipedal@pipedal.local";  PIPEDAL_LV2="$LV2DIR"
+# Each device keeps the LV2 path it already used; only the Zynthian is /usr/local/lib/lv2.
+# Whichever it is, the bundle carries its own roms, scsi and floppies folders, so a device
+# has everything in one directory.
+DEV_LV2="$HOME/.lv2"
+PISTOMP_HOST="pistomp@pistomp.local";  PISTOMP_LV2="/home/pistomp/.lv2"
+ZYNTHIAN_HOST="root@zynthian.local";   ZYNTHIAN_LV2="/usr/local/lib/lv2"
+PIPEDAL_HOST="pipedal@pipedal.local";  PIPEDAL_LV2="/usr/lib/lv2"
 
 APPDIR_DEFAULT="$HOME/opt/ASR10-Emulator"
 USER_ROMS="${XDG_DATA_HOME:-$HOME/.local/share}/Ensoniq/ASR10emu/roms"
@@ -78,15 +78,16 @@ The ROMs
   checkout's roms/ - that folder is git-ignored, so they stay yours. They are then
   copied, unless you pass --no-roms, to where each device looks for them:
 
-  Every device uses the same path, and the bundle carries its own data folders:
+  Each device keeps its own LV2 path, and in every one the bundle carries all three
+  data folders - roms, scsi and floppies - so everything is in one directory:
 
-    $LV2DIR/asr10.lv2/roms        the firmware and the OS disk
-    $LV2DIR/asr10.lv2/scsi        SCSI drive images
-    $LV2DIR/asr10.lv2/floppies    floppy disk images
+    development Pi 5   $DEV_LV2/asr10.lv2/{roms,scsi,floppies}
+    pi-Stomp           $PISTOMP_HOST:$PISTOMP_LV2/asr10.lv2/{roms,scsi,floppies}
+    Zynthian           $ZYNTHIAN_HOST:$ZYNTHIAN_LV2/asr10.lv2/{roms,scsi,floppies}
+    PiPedal            $PIPEDAL_HOST:$PIPEDAL_LV2/asr10.lv2/{roms,scsi,floppies}
 
-  on the development Pi 5, the pi-Stomp, the Zynthian and the PiPedal alike. They
-  come from roms/, scsi/ and floppies/ in this checkout. The program and the VST3
-  on the dev Pi 5 also get the ROMs in $APPDIR_DEFAULT/roms
+  They come from roms/, scsi/ and floppies/ in this checkout. The program and the
+  VST3 on the dev Pi 5 also get the ROMs in $APPDIR_DEFAULT/roms
   and $USER_ROMS.
 
   The GUI's Floppy and SCSI pages open on the bundle's folders when the app has no
