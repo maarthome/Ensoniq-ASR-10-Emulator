@@ -215,29 +215,43 @@ deploy_lv2() {
         # PiPedal's /usr/lib/lv2 needs root
         local SUDO=""
         case "$dir" in /usr/*) SUDO="sudo " ;; esac
-        # keep the ROMs already on the device: move them aside, then back into the new bundle
-        if ssh "$host" "${SUDO}mkdir -p '$dir'" 2>/dev/null \
-           && ssh "$host" "rm -rf /tmp/asr10.lv2.staged /tmp/asr10-keep;
-                           mkdir -p /tmp/asr10-keep
-                           for d in roms scsi floppies; do
-                               if [ -d '$dir/asr10.lv2/'\$d ]; then
-                                   cp -R '$dir/asr10.lv2/'\$d /tmp/asr10-keep/\$d 2>/dev/null || true
-                               fi
-                           done" 2>/dev/null \
-           && scp -q -r "$src" "$host:/tmp/asr10.lv2.staged" \
-           && ssh "$host" "for d in roms scsi floppies; do
-                               if [ -d /tmp/asr10-keep/\$d ]; then
-                                   mkdir -p /tmp/asr10.lv2.staged/\$d
-                                   cp -n /tmp/asr10-keep/\$d/* /tmp/asr10.lv2.staged/\$d/ 2>/dev/null || true
-                               fi
-                           done
-                           rm -rf /tmp/asr10-keep
-                           ${SUDO}rm -rf '$dir/asr10.lv2' &&
-                           ${SUDO}mv /tmp/asr10.lv2.staged '$dir/asr10.lv2'" 2>/dev/null; then
+        # Staging goes in the remote home, not /tmp: on the Zynthian /tmp is a small
+        # tmpfs and the bundle no longer fits in it (the X11 GUI alone is ~3 MB), which
+        # showed up as every single scp write failing. A home directory is on the card.
+        local ST=".asr10-deploy"
+        if ! ssh "$host" "rm -rf ~/$ST && mkdir -p ~/$ST" 2>/dev/null; then
+            echo "  $label: could not prepare ~/$ST" >&2; SKIPPED+=("$label: copy failed")
+            rm -rf "$(dirname "$src")"; return
+        fi
+        # carry over the data folders already on the device
+        ssh "$host" "for d in roms scsi floppies; do
+                         if [ -d '$dir/asr10.lv2/'\$d ]; then
+                             mkdir -p ~/$ST/keep
+                             cp -R '$dir/asr10.lv2/'\$d ~/$ST/keep/\$d 2>/dev/null || true
+                         fi
+                     done" 2>/dev/null
+        if ! scp -q -r "$src" "$host:$ST/asr10.lv2"; then
+            echo "  $label: copy failed (is the device out of space? df -h on it)" >&2
+            SKIPPED+=("$label: copy failed")
+            ssh "$host" "rm -rf ~/$ST" 2>/dev/null
+            rm -rf "$(dirname "$src")"; return
+        fi
+        if ssh "$host" "for d in roms scsi floppies; do
+                            if [ -d ~/$ST/keep/\$d ]; then
+                                mkdir -p ~/$ST/asr10.lv2/\$d
+                                cp -n ~/$ST/keep/\$d/* ~/$ST/asr10.lv2/\$d/ 2>/dev/null || true
+                            fi
+                        done
+                        ${SUDO}mkdir -p '$dir' &&
+                        ${SUDO}rm -rf '$dir/asr10.lv2' &&
+                        ${SUDO}cp -R ~/$ST/asr10.lv2 '$dir/asr10.lv2' &&
+                        rm -rf ~/$ST" 2>/dev/null; then
             nr=$(ssh "$host" "ls '$dir/asr10.lv2/roms' 2>/dev/null | wc -l" 2>/dev/null)
             echo "  $label: $host:$dir/asr10.lv2$([ "${nr:-0}" -gt 0 ] && echo " (+${nr} rom file(s))")"
         else
-            echo "  $label: copy failed" >&2; SKIPPED+=("$label: copy failed")
+            echo "  $label: could not put it in $dir (permissions, or out of space)" >&2
+            ssh "$host" "rm -rf ~/$ST" 2>/dev/null
+            SKIPPED+=("$label: install failed")
         fi
     fi
     rm -rf "$(dirname "$src")"
