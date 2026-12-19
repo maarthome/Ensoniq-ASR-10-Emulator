@@ -41,4 +41,29 @@
     <div class="asr10-btn" mod-role="input-control-port" mod-widget="switch" mod-port-symbol="enter" title="enter" style="left:74.1179%;top:73.5944%;width:3.2621%;height:8.0204%"></div>
     <div class="asr10-btn" mod-role="input-control-port" mod-widget="switch" mod-port-symbol="eject" title="eject" style="left:89.465%;top:22.602%;width:1.6579%;height:12.9872%"></div>
   </div>
+  <div mod-role="drag-handle" class="mod-drag-handle" title="Drag to move"></div>
+  <div class="mod-pedal-input">
+    {{#effect.ports.audio.input}}
+    <div class="mod-input mod-input-disconnected" title="{{name}}" mod-role="input-audio-port" mod-port-symbol="{{symbol}}">
+      <div class="mod-pedal-input-image"></div>
+    </div>
+    {{/effect.ports.audio.input}}
+    {{#effect.ports.midi.input}}
+    <div class="mod-input mod-input-disconnected" title="{{name}}" mod-role="input-midi-port" mod-port-symbol="{{symbol}}">
+      <div class="mod-pedal-input-image"></div>
+    </div>
+    {{/effect.ports.midi.input}}
+  </div>
+  <div class="mod-pedal-output">
+    {{#effect.ports.audio.output}}
+    <div class="mod-output mod-output-disconnected" title="{{name}}" mod-role="output-audio-port" mod-port-symbol="{{symbol}}">
+      <div class="mod-pedal-output-image"></div>
+    </div>
+    {{/effect.ports.audio.output}}
+    {{#effect.ports.midi.output}}
+    <div class="mod-output mod-output-disconnected" title="{{name}}" mod-role="output-midi-port" mod-port-symbol="{{symbol}}">
+      <div class="mod-pedal-output-image"></div>
+    </div>
+    {{/effect.ports.midi.output}}
+  </div>
 </div>

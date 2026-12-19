@@ -1,4 +1,18 @@
 .mod-asr10 { position: relative; width: 1400px; height: 392px; }
+/* The drag handle is a strip along the top bezel: the topmost control sits at y=52,
+   so 44px cannot swallow a button press. Without it the pedal is not draggable. */
+.mod-asr10 .mod-drag-handle {
+    position: absolute; left: 0; top: 0; width: 100%; height: 44px;
+    cursor: move; z-index: 5;
+}
+/* Jacks down the two side bezels, clear of the panel's own controls. */
+.mod-asr10 .mod-pedal-input,
+.mod-asr10 .mod-pedal-output { position: absolute; top: 96px; z-index: 6; }
+.mod-asr10 .mod-pedal-input  { left: 0; }
+.mod-asr10 .mod-pedal-output { right: 0; }
+.mod-asr10 .mod-input,
+.mod-asr10 .mod-output { display: block; margin: 3px 0; }
+
 .mod-asr10 .asr10-face {
     position: absolute; inset: 0;
     background-repeat: no-repeat;

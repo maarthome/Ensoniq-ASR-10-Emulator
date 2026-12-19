@@ -44,7 +44,43 @@ html.append(f'    <div class="asr10-btn" mod-role="input-control-port" mod-widge
             f'style="left:{pct(e["x"],IW)}%;top:{pct(e["y"],IH)}%;'
             f'width:{pct(e["w"],IW)}%;height:{pct(e["h"],IH)}%"></div>')
 
-html += ['  </div>', '</div>']
+html += ['  </div>']
+
+# A MOD pedal is more than a faceplate. Without an element carrying mod-role="drag-handle"
+# modgui.js never calls .draggable() at all, so the pedal cannot be moved; without the jack
+# elements below there is nothing to wire the plug-in to, so no audio can reach it however
+# the ports are declared. MOD fills these three sections from the plug-in's own port list.
+html += [
+    '  <div mod-role="drag-handle" class="mod-drag-handle" title="Drag to move"></div>',
+    '  <div class="mod-pedal-input">',
+    '    {{#effect.ports.audio.input}}',
+    '    <div class="mod-input mod-input-disconnected" title="{{name}}" '
+    'mod-role="input-audio-port" mod-port-symbol="{{symbol}}">',
+    '      <div class="mod-pedal-input-image"></div>',
+    '    </div>',
+    '    {{/effect.ports.audio.input}}',
+    '    {{#effect.ports.midi.input}}',
+    '    <div class="mod-input mod-input-disconnected" title="{{name}}" '
+    'mod-role="input-midi-port" mod-port-symbol="{{symbol}}">',
+    '      <div class="mod-pedal-input-image"></div>',
+    '    </div>',
+    '    {{/effect.ports.midi.input}}',
+    '  </div>',
+    '  <div class="mod-pedal-output">',
+    '    {{#effect.ports.audio.output}}',
+    '    <div class="mod-output mod-output-disconnected" title="{{name}}" '
+    'mod-role="output-audio-port" mod-port-symbol="{{symbol}}">',
+    '      <div class="mod-pedal-output-image"></div>',
+    '    </div>',
+    '    {{/effect.ports.audio.output}}',
+    '    {{#effect.ports.midi.output}}',
+    '    <div class="mod-output mod-output-disconnected" title="{{name}}" '
+    'mod-role="output-midi-port" mod-port-symbol="{{symbol}}">',
+    '      <div class="mod-pedal-output-image"></div>',
+    '    </div>',
+    '    {{/effect.ports.midi.output}}',
+    '  </div>',
+    '</div>']
 (HERE / "modgui" / "asr10.html").write_text("\n".join(html) + "\n")
 
 # The faceplate goes into the stylesheet as a data URI. MOD serves the stylesheet itself,
@@ -64,6 +100,20 @@ PANEL_B64 = base64.b64encode(_data).decode()
 print(f"faceplate embedded: {len(_data)} bytes -> {len(PANEL_B64)} base64")
 
 css = f""".mod-asr10 {{ position: relative; width: {IW}px; height: {IH}px; }}
+/* The drag handle is a strip along the top bezel: the topmost control sits at y=52,
+   so 44px cannot swallow a button press. Without it the pedal is not draggable. */
+.mod-asr10 .mod-drag-handle {{
+    position: absolute; left: 0; top: 0; width: 100%; height: 44px;
+    cursor: move; z-index: 5;
+}}
+/* Jacks down the two side bezels, clear of the panel's own controls. */
+.mod-asr10 .mod-pedal-input,
+.mod-asr10 .mod-pedal-output {{ position: absolute; top: 96px; z-index: 6; }}
+.mod-asr10 .mod-pedal-input  {{ left: 0; }}
+.mod-asr10 .mod-pedal-output {{ right: 0; }}
+.mod-asr10 .mod-input,
+.mod-asr10 .mod-output {{ display: block; margin: 3px 0; }}
+
 .mod-asr10 .asr10-face {{
     position: absolute; inset: 0;
     background-repeat: no-repeat;
