@@ -53,6 +53,35 @@ for b in G["buttons"]:
                 f'style="left:{pct(b["x"],IW)}%;top:{pct(b["y"],IH)}%;'
                 f'width:{pct(b["w"],IW)}%;height:{pct(b["h"],IH)}%"></div>')
 
+# ---- the instrument lamps
+#
+# src/rack_ui.cpp draws these as led(765.5 + 61.6*i, 512, 14, 8), a centred 14x8 lamp above
+# each instrument button, and the buttons themselves as 60.6 wide from x 735.2 + 61.6*i.
+# Those are panel units; panel.json is in image pixels, so the scale and offset are worked
+# out from the instrument buttons rather than written down, and stay right if the faceplate
+# is ever rendered at another size.
+_inst = {}
+for _b in G["buttons"]:
+    _s = code2sym.get(_b["code"], "")
+    if re.fullmatch(r"inst[1-8]", _s):
+        _inst[int(_s[4:])] = _b
+assert len(_inst) == 8, "the eight instrument buttons are needed to place the lamps"
+SCALE = (_inst[2]["x"] - _inst[1]["x"]) / 61.6
+OFF_X = _inst[1]["x"] - 735.2 * SCALE
+OFF_Y = _inst[1]["y"] - 546.0 * SCALE if False else None
+# the mode row is at panel y 433 and gives the vertical offset
+_mode = min((b for b in G["buttons"] if code2sym.get(b["code"]) == "load"), key=lambda b: b["x"])
+OFF_Y = _mode["y"] - 433.0 * SCALE
+assert abs(60.6 * SCALE - _inst[1]["w"]) < 0.05, "the scale does not reproduce the button width"
+
+for _i in range(8):
+    _cx = (765.5 + 61.6 * _i) * SCALE + OFF_X
+    _cy = 512.0 * SCALE + OFF_Y
+    _w, _h = 14.0 * SCALE, 8.0 * SCALE
+    html.append(f'    <div class="asr10-led" data-led="{_i + 1}" '
+                f'style="left:{pct(_cx - _w / 2, IW)}%;top:{pct(_cy - _h / 2, IH)}%;'
+                f'width:{pct(_w, IW)}%;height:{pct(_h, IH)}%"></div>')
+
 # ---- sliders and the input knob, where the panel actually has them
 
 e = G["eject"]
@@ -205,13 +234,17 @@ css = f""".mod-asr10 {{ position: relative; width: {IW}px; height: {IH + BAR}px;
     background: rgba(255,255,255,0); transition: background .06s linear;
 }}
 .mod-asr10 .asr10-btn:hover  {{ background: rgba(255,255,255,0.10); }}
-.mod-asr10 .asr10-btn.lit-red {{
-    background: rgba(255,60,48,0.55);
-    box-shadow: 0 0 7px 1px rgba(255,60,48,0.65) inset, 0 0 5px rgba(255,60,48,0.45);
+/* The lamps above Instrument 1-8. Dark when off, and the two lit colours are the ones
+   src/rack_ui.cpp uses, so the two GUIs agree: 0xff2a1a loaded, 0xffc020 selected. */
+.mod-asr10 .asr10-led {{
+    position: absolute; border-radius: 1px; pointer-events: none;
+    background: rgba(20,16,14,0.55);
 }}
-.mod-asr10 .asr10-btn.lit-green {{
-    background: rgba(60,255,120,0.55);
-    box-shadow: 0 0 7px 1px rgba(60,255,120,0.65) inset, 0 0 5px rgba(60,255,120,0.45);
+.mod-asr10 .asr10-led.lit-load {{
+    background: #ff2a1a; box-shadow: 0 0 6px 1px rgba(255,42,26,0.75);
+}}
+.mod-asr10 .asr10-led.lit-sel {{
+    background: #ffc020; box-shadow: 0 0 6px 1px rgba(255,192,32,0.75);
 }}
 .mod-asr10 .asr10-btn.held   {{ background: rgba(0,0,0,0.45); box-shadow: inset 0 1px 2px rgba(0,0,0,.6); }}
 .mod-asr10 .asr10-slider {{ position: absolute; cursor: ns-resize; }}
@@ -462,13 +495,14 @@ function (event, funcs) {
   function paintLeds() {
     if (!st.ind) return;
     for (var i = 0; i < 8; i++) {
-      var el = icon.find('.asr10-btn[data-symbol="inst' + (i + 1) + '"]');
+      var el = icon.find('.asr10-led[data-led="' + (i + 1) + '"]');
       if (!el.length) continue;
       var red = st.ind[i] | 0, sel = st.ind[8 + i] | 0;
-      var on = function (v) { return v === 1 || (v === 2 && st.blink); };
-      // selected wins: an instrument being played is also a loaded one
-      el.toggleClass('lit-green', on(sel))
-        .toggleClass('lit-red', !on(sel) && on(red));
+      // a blinking lamp is lit while the display's blinking legends are dark, as on the ASR
+      var on = function (v) { return v === 1 || (v === 2 && !st.blink); };
+      // selected wins: an instrument being played is a loaded one too
+      el.toggleClass('lit-sel', on(sel))
+        .toggleClass('lit-load', !on(sel) && on(red));
     }
   }
 
@@ -649,10 +683,11 @@ function (event, funcs) {
     // SCSI: what is on the bus now, then the drives that can be mounted
     var sel = $('<select></select>');
     for (var i = 0; i < 8; i++) {
+      if (i === 3) continue;          // the ASR-10 is ID 3: mount_scsi refuses it
       var taken = m.bus[i] ? ' - ' + m.bus[i].split('/').pop() : ' - free';
       sel.append($('<option></option>').attr('value', i).text('ID ' + i + taken));
     }
-    for (var j = 0; j < 8; j++) if (!m.bus[j]) { sel.val(j); break; }
+    for (var j = 0; j < 8; j++) if (j !== 3 && !m.bus[j]) { sel.val(j); break; }
 
     m.bus.forEach(function (path, id) {
       if (!path) return;

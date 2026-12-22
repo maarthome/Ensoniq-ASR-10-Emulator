@@ -219,13 +219,14 @@ function (event, funcs) {
   function paintLeds() {
     if (!st.ind) return;
     for (var i = 0; i < 8; i++) {
-      var el = icon.find('.asr10-btn[data-symbol="inst' + (i + 1) + '"]');
+      var el = icon.find('.asr10-led[data-led="' + (i + 1) + '"]');
       if (!el.length) continue;
       var red = st.ind[i] | 0, sel = st.ind[8 + i] | 0;
-      var on = function (v) { return v === 1 || (v === 2 && st.blink); };
-      // selected wins: an instrument being played is also a loaded one
-      el.toggleClass('lit-green', on(sel))
-        .toggleClass('lit-red', !on(sel) && on(red));
+      // a blinking lamp is lit while the display's blinking legends are dark, as on the ASR
+      var on = function (v) { return v === 1 || (v === 2 && !st.blink); };
+      // selected wins: an instrument being played is a loaded one too
+      el.toggleClass('lit-sel', on(sel))
+        .toggleClass('lit-load', !on(sel) && on(red));
     }
   }
 
@@ -406,10 +407,11 @@ function (event, funcs) {
     // SCSI: what is on the bus now, then the drives that can be mounted
     var sel = $('<select></select>');
     for (var i = 0; i < 8; i++) {
+      if (i === 3) continue;          // the ASR-10 is ID 3: mount_scsi refuses it
       var taken = m.bus[i] ? ' - ' + m.bus[i].split('/').pop() : ' - free';
       sel.append($('<option></option>').attr('value', i).text('ID ' + i + taken));
     }
-    for (var j = 0; j < 8; j++) if (!m.bus[j]) { sel.val(j); break; }
+    for (var j = 0; j < 8; j++) if (j !== 3 && !m.bus[j]) { sel.val(j); break; }
 
     m.bus.forEach(function (path, id) {
       if (!path) return;

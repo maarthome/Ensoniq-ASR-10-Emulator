@@ -116,6 +116,8 @@ ev({ type: 'change', uri: 'x#driveList', value: 'SPARE.img\t/srv/disks/SPARE.img
 clickTitle('SCSI'); clickItem('SCSI Drives');
 const srows = icon.find('.asr10-dialog .asr10-row');
 ok('the SCSI page shows the mounted drive and the spare', srows.length === 2, srows.length);
+ok('ID 3 is not offered for mounting (the engine refuses it)',
+   icon.find('.asr10-dialog select').first().find('option').filter((i,e)=>$(e).attr('value')==='3').length === 0);
 calls.length = 0;
 srows.eq(0).trigger('mousedown');
 ok('clicking a mounted drive unmounts that ID',
@@ -175,20 +177,22 @@ ok('the eject hotspot sends an eject event',
 
 // ---- instrument LEDs: ind1 is the red 'loaded' state, ind2 the selected one,
 // two bits per instrument, 0 off / 1 on / 2 blinking
-const inst = n => icon.find('.asr10-btn[data-symbol="inst' + n + '"]');
+const inst = n => icon.find('.asr10-led[data-led="' + n + '"]');
 ev({ type: 'change', symbol: 'ind1', value: 1 });        // instrument 1 loaded
-ok('a loaded instrument lights red', inst(1).hasClass('lit-red'));
-ok('its neighbour stays dark', !inst(2).hasClass('lit-red') && !inst(2).hasClass('lit-green'));
+ok('there are eight lamps, separate from the buttons',
+   icon.find('.asr10-led').length === 8 && icon.find('.asr10-btn.lit-load').length === 0);
+ok('a loaded instrument lights its lamp', inst(1).hasClass('lit-load'));
+ok('its neighbour stays dark', !inst(2).hasClass('lit-load') && !inst(2).hasClass('lit-sel'));
 ev({ type: 'change', symbol: 'ind1', value: 1 + (1 << 4) });   // 1 and 3 loaded
 ok('the bits map to the right instruments',
-   inst(3).hasClass('lit-red') && !inst(2).hasClass('lit-red'));
+   inst(3).hasClass('lit-load') && !inst(2).hasClass('lit-load'));
 ev({ type: 'change', symbol: 'ind2', value: 1 });        // instrument 1 selected
-ok('a selected instrument goes green, not red',
-   inst(1).hasClass('lit-green') && !inst(1).hasClass('lit-red'));
+ok('a selected instrument shows the selected colour, not the loaded one',
+   inst(1).hasClass('lit-sel') && !inst(1).hasClass('lit-load'));
 ev({ type: 'change', symbol: 'ind1', value: 0 });
 ev({ type: 'change', symbol: 'ind2', value: 0 });
 ok('clearing both turns the lamps off',
-   !inst(1).hasClass('lit-red') && !inst(1).hasClass('lit-green'));
+   !inst(1).hasClass('lit-load') && !inst(1).hasClass('lit-sel'));
 
 // ---- status line
 ev({ type: 'change', uri: 'x#status', value: 'Saved slot 3' });
