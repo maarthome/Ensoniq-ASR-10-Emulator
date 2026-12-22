@@ -525,8 +525,13 @@ static void run(LV2_Handle instance, uint32_t n_samples) {
                                     const char *a = cmd + 9;
                                     const char *c2 = strchr(a, ':');
                                     const char *tab = strchr(a, '\t');
+                                    // "newdrive:<id>:<mb>\t<path>": the ID comes first.
+                                    // These two were read the wrong way round, so a 100 MB
+                                    // drive on ID 1 asked for a 1 MB one on ID 100, which
+                                    // mount_scsi refuses - nothing appeared and nothing said
+                                    // why. schedule() takes the slot before the size.
                                     if (c2 && tab)
-                                        schedule(self, OP_NEW_DRIVE, atoi(c2 + 1), atoi(a), tab + 1);
+                                        schedule(self, OP_NEW_DRIVE, atoi(a), atoi(c2 + 1), tab + 1);
                                 } else if (!strncmp(cmd, "insert:", 7)) {
                                     self->floppy_path = cmd + 7;
                                     if (!self->floppy_path.empty()) self->engine.insert_disk(self->floppy_path);

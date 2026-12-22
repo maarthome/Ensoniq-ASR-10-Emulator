@@ -793,18 +793,17 @@ function (event, funcs) {
     }
 
     if (kind === 'newdrive') {
-      var sizes = [20, 44, 100, 250, 540, 1024, 2048];
+      var sizes = [20, 44, 100, 250, 540, 600, 1024, 2048];
       body.append($('<div class="asr10-empty"></div>').text(
         'A blank drive image is made in ' + (m.dirs.drive || 'the SCSI folder') +
         ' and mounted. It is sparse, so it costs nothing until the machine writes to it.'));
       var nf = $('<div class="asr10-foot"></div>').appendTo(box);
       var nameIn = $('<input type="text">').val('NEWDRIVE.img').appendTo(nf);
-      var sizeIn = $('<select></select>').appendTo(nf);
-      sizes.forEach(function (mb) {
-        sizeIn.append($('<option></option>').attr('value', mb)
-          .text(mb >= 1024 ? (mb / 1024) + ' GB' : mb + ' MB'));
-      });
-      sizeIn.val(100);
+      var sizeIn = $('<input type="number" min="1" max="8192" step="1">')
+        .attr('list', 'asr10-sizes').val(100).css('flex', '0 0 90px').appendTo(nf);
+      var list = $('<datalist id="asr10-sizes"></datalist>').appendTo(nf);
+      sizes.forEach(function (mb) { list.append($('<option></option>').attr('value', mb)); });
+      $('<span></span>').text('MB').css('align-self', 'center').appendTo(nf);
       var idIn = $('<select></select>').appendTo(nf);
       for (var q = 0; q < 8; q++) {
         if (q === 3) continue;              // ID 3 is the machine itself
@@ -818,7 +817,9 @@ function (event, funcs) {
         if (!nm) return;
         if (!/\\.[A-Za-z0-9]+$/.test(nm)) nm += '.img';
         var dir = (m.dirs.drive || '').replace(/\\/+$/, '');
-        MENU.cmd(f, 'newdrive:' + idIn.val() + ':' + sizeIn.val() + '\\t' + dir + '/' + nm);
+        var mb = parseInt(sizeIn.val(), 10);
+        if (!(mb > 0)) { m.status = 'Give the new drive a size in MB'; render(); return; }
+        MENU.cmd(f, 'newdrive:' + idIn.val() + ':' + mb + '\\t' + dir + '/' + nm);
         m.status = 'Making ' + nm + '...';
         close();
       }).appendTo(nf);

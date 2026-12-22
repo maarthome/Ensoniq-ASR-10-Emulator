@@ -157,15 +157,28 @@ ev({ type: 'change', uri: 'x#driveDir', value: '/srv/disks' });
 clickTitle('SCSI'); clickItem('New Drive Image');
 const nd = icon.find('.asr10-dialog');
 ok('the new drive dialog offers a name, a size and an ID',
-   nd.find('input').length === 1 && nd.find('select').length === 2, nd.find('select').length);
+   nd.find('input[type=text]').length === 1 && nd.find('input[type=number]').length === 1 &&
+   nd.find('select').length === 1);
 ok('ID 3 is not offered (it is the machine itself)',
-   nd.find('select').eq(1).find('option').filter((i,e)=>$(e).attr('value')==='3').length === 0);
+   nd.find('select').find('option').filter((i,e)=>$(e).attr('value')==='3').length === 0);
 calls.length = 0;
 nd.find('button').trigger('mousedown');
 const made = calls.find(c => c[1] === 'command' && c[2].indexOf('newdrive:') === 0);
 ok('Create asks for the image with its ID, size and full path',
    !!made && /^newdrive:\d+:100\t\/srv\/disks\/NEWDRIVE\.img\|/.test(made[2]),
    made ? made[2] : JSON.stringify(calls));
+// Read it back exactly as asr10_lv2.cpp does - id, then size, then a tab and the path.
+// The two numbers were swapped there while this file only checked the text, so a 100 MB
+// drive on ID 1 became a 1 MB drive on ID 100 and the host silently refused it.
+if (made) {
+  const body = made[2].slice('newdrive:'.length, made[2].lastIndexOf('|'));
+  const id = parseInt(body, 10);
+  const mb = parseInt(body.slice(body.indexOf(':') + 1), 10);
+  const path = body.slice(body.indexOf('\t') + 1);
+  ok('the plug-in reads a usable ID from it', id >= 0 && id < 8 && id !== 3, id);
+  ok('the plug-in reads the size, not the ID', mb === 100, mb);
+  ok('and the path survives', path === '/srv/disks/NEWDRIVE.img', path);
+}
 
 // ---- View: colour and screen
 clickTitle('View');
