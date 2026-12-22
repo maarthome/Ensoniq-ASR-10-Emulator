@@ -196,6 +196,13 @@ deploy_lv2() {
         echo "  $label: no built LV2 (run ./build-Ensoniq-ASR-10-Emulator.sh)" >&2
         SKIPPED+=("$label: LV2 not built"); return
     fi
+    # Check the build is complete here, before anything on the device is touched.
+    for f in manifest.ttl asr10.ttl asr10_lv2.so; do
+        if [ ! -s "$BUNDLE/$f" ]; then
+            echo "  $label: the built bundle has no $f - build again before deploying" >&2
+            SKIPPED+=("$label: incomplete build"); return
+        fi
+    done
     src=$(stage_bundle)
     if [ -z "$host" ]; then
         # anything already in the target bundle's roms/ is carried over, so a redeploy
@@ -205,7 +212,9 @@ deploy_lv2() {
             mkdir -p "$src/$d"
             cp -n "$dir/asr10.lv2/$d/"* "$src/$d/" 2>/dev/null || true
         done
-        mkdir -p "$dir" && rm -rf "$dir/asr10.lv2" && cp -R "$src" "$dir/" \
+        mkdir -p "$dir" && rm -rf "$dir/asr10.lv2.new" && cp -R "$src" "$dir/asr10.lv2.new" \
+            && { [ -d "$dir/asr10.lv2" ] && mv "$dir/asr10.lv2" "$dir/asr10.lv2.old" || true; } \
+            && mv "$dir/asr10.lv2.new" "$dir/asr10.lv2" && rm -rf "$dir/asr10.lv2.old" \
             && echo "  $label: $dir/asr10.lv2$(ls "$dir/asr10.lv2/roms" 2>/dev/null | grep -q . && echo " (+roms)")"
     else
         if ! reachable "$host"; then
@@ -242,9 +251,21 @@ deploy_lv2() {
                                 cp -n ~/$ST/keep/\$d/* ~/$ST/asr10.lv2/\$d/ 2>/dev/null || true
                             fi
                         done
+                        # Refuse to go on unless the staged bundle is complete. What is
+                        # already installed is working; a half copy is worse than no update.
+                        for f in manifest.ttl asr10.ttl asr10_lv2.so; do
+                            [ -s ~/$ST/asr10.lv2/\$f ] || { echo "staged bundle has no \$f" >&2; exit 1; }
+                        done
                         ${SUDO}mkdir -p '$dir' &&
-                        ${SUDO}rm -rf '$dir/asr10.lv2' &&
-                        ${SUDO}cp -R ~/$ST/asr10.lv2 '$dir/asr10.lv2' &&
+                        # Build the new bundle beside the old one and swap it in with a
+                        # rename, so the installed plug-in is only ever replaced once the
+                        # replacement is complete. An interrupted copy now leaves the
+                        # working bundle untouched instead of deleting it.
+                        ${SUDO}rm -rf '$dir/asr10.lv2.new' '$dir/asr10.lv2.old' &&
+                        ${SUDO}cp -R ~/$ST/asr10.lv2 '$dir/asr10.lv2.new' &&
+                        { [ -d '$dir/asr10.lv2' ] && ${SUDO}mv '$dir/asr10.lv2' '$dir/asr10.lv2.old' || true; } &&
+                        ${SUDO}mv '$dir/asr10.lv2.new' '$dir/asr10.lv2' &&
+                        ${SUDO}rm -rf '$dir/asr10.lv2.old' &&
                         rm -rf ~/$ST" 2>/dev/null; then
             nr=$(ssh "$host" "ls '$dir/asr10.lv2/roms' 2>/dev/null | wc -l" 2>/dev/null)
             echo "  $label: $host:$dir/asr10.lv2$([ "${nr:-0}" -gt 0 ] && echo " (+${nr} rom file(s))")"
