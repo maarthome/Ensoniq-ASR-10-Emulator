@@ -48,16 +48,15 @@ for b in G["buttons"]:
     sym = code2sym.get(b["code"])
     if sym is None:
         continue
-    html.append(f'    <div class="asr10-btn" mod-role="input-control-port" mod-widget="switch" '
-                f'mod-port-symbol="{sym}" title="{sym}" '
+    html.append(f'    <div class="asr10-btn" data-code="{b["code"]}" '
+                f'data-symbol="{sym}" title="{sym}" '
                 f'style="left:{pct(b["x"],IW)}%;top:{pct(b["y"],IH)}%;'
                 f'width:{pct(b["w"],IW)}%;height:{pct(b["h"],IH)}%"></div>')
 
 # ---- sliders and the input knob, where the panel actually has them
 
 e = G["eject"]
-html.append(f'    <div class="asr10-btn" mod-role="input-control-port" mod-widget="switch" '
-            f'mod-port-symbol="eject" title="eject" '
+html.append(f'    <div class="asr10-btn" data-command="eject" title="eject" '
             f'style="left:{pct(e["x"],IW)}%;top:{pct(e["y"],IH)}%;'
             f'width:{pct(e["w"],IW)}%;height:{pct(e["h"],IH)}%"></div>')
 
@@ -377,9 +376,9 @@ function (event, funcs) {
         { title: 'File', items: [
           { label: 'Open Disk...', act: function () { m.dialog = 'floppy'; } },
           { label: 'Save Disk',    act: function () { cmd(f, 'saveDisk'); } },
-          { label: 'Eject Disk',   act: function () { f.set_port_value('eject', 1); } },
+          { label: 'Eject Disk',   act: function () { cmd(f, 'eject'); } },
           { sep: true },
-          { label: 'Reset',        act: function () { f.set_port_value('power_reset', 1); } } ] },
+          { label: 'Reset',        act: function () { cmd(f, 'reset'); } } ] },
         { title: 'View', items: [
           { label: 'Screen: VFD', check: !m.lcd, act: function () { m.lcd = false; } },
           { label: 'Screen: LCD', check: !!m.lcd, act: function () { m.lcd = true; } },
@@ -442,6 +441,36 @@ function (event, funcs) {
   }
 
   function close() { m.open = -1; m.dialog = ''; render(); }
+
+  // The panel's own buttons. They are bound here rather than left to MOD's switch widget,
+  // which sets a trigger port to its maximum on mouse down and never puts it back: the
+  // press after that is no change at all and is thrown away, so a button works once and
+  // then seems dead until something happens to reset it. Press and release go out as
+  // ordered events on the atom port instead, which cannot be missed or coalesced.
+  function bindButtons() {
+    var f = st.funcs;
+    icon.find('.asr10-btn').each(function () {
+      var el = $(this);
+      if (el.data('asr10bound')) return;
+      el.data('asr10bound', true);
+      var code = el.attr('data-code');
+      var once = el.attr('data-command');
+
+      var up = function () {
+        $(document).off('mouseup.asr10 touchend.asr10');
+        el.removeClass('held');
+        if (code != null) MENU.cmd(st.funcs, 'btn:' + code + ':0');
+      };
+      var down = function (e) {
+        e.preventDefault();
+        el.addClass('held');
+        if (once != null)      MENU.cmd(st.funcs, once);
+        else if (code != null) MENU.cmd(st.funcs, 'btn:' + code + ':1');
+        $(document).on('mouseup.asr10 touchend.asr10', up);
+      };
+      el.on('mousedown', down).on('touchstart', down);
+    });
+  }
 
   function render() {
     var icon = event.icon, f = st.funcs;
@@ -605,6 +634,7 @@ function (event, funcs) {
     for (var i = 0; i < vals.length; i++) apply(st, vals[i].symbol, vals[i].value);
     paint();
     render();
+    bindButtons();
     // a click anywhere else closes an open menu, as it does in the X11 GUI
     if (!st.closer) {
       st.closer = function () { if (m.open >= 0) { m.open = -1; render(); } };

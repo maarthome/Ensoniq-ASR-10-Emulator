@@ -452,7 +452,28 @@ static void run(LV2_Handle instance, uint32_t n_samples) {
                                 cmd[n] = 0;
                                 if (char *bar = strrchr(cmd, '|')) *bar = 0;
 
-                                if (!strncmp(cmd, "stateSave:", 10)) {
+                                // A panel press comes this way rather than through its
+                                // control port. A control port is read once a cycle, so a
+                                // quick click can set it and clear it between two reads and
+                                // never be seen at all; worse, the host latches a trigger
+                                // port at its maximum and never puts it back, so the next
+                                // press is no change and is dropped. An event in the atom
+                                // port is queued, ordered and timestamped: it cannot be
+                                // missed or coalesced. The ports still work, for automation
+                                // and for a footswitch, and still fire on a rising edge.
+                                if (!strncmp(cmd, "btn:", 4)) {
+                                    const char *a = cmd + 4;
+                                    const char *colon = strchr(a, ':');
+                                    if (colon) self->engine.button(atoi(a), atoi(colon + 1) != 0);
+                                } else if (!strcmp(cmd, "eject")) {
+                                    self->floppy_path.clear();
+                                    self->engine.eject_disk();
+                                    set_status(self, "Disk ejected");
+                                    publish(self, Asr10Lv2::S_FLOPPY);
+                                } else if (!strcmp(cmd, "reset")) {
+                                    self->engine.power_reset();
+                                    set_status(self, "Reset");
+                                } else if (!strncmp(cmd, "stateSave:", 10)) {
                                     const int sl = atoi(cmd + 10);
                                     if (sl >= 0 && sl < 8) schedule(self, OP_STATE_SAVE, sl);
                                 } else if (!strncmp(cmd, "stateLoad:", 10)) {

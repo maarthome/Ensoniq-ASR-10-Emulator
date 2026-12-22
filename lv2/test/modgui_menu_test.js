@@ -65,8 +65,8 @@ clickTitle('File');
 ok('File has five entries (4 items + separator)', items().length === 4, items().length);
 calls.length = 0;
 ok('Eject Disk is clickable', clickItem('Eject Disk'));
-ok('Eject Disk drives the eject port',
-   calls.some(c => c[0] === 'port' && c[1] === 'eject' && c[2] === 1), JSON.stringify(calls));
+ok('Eject Disk sends an eject event, not a latching port write',
+   calls.some(c => c[0] === 'set' && c[1] === 'command' && c[2].indexOf('eject|') === 0), JSON.stringify(calls));
 ok('the menu closes after a choice', icon.find('.asr10-menus .asr10-menu').length === 0);
 
 calls.length = 0;
@@ -134,6 +134,29 @@ ok('Colour has the nine choices from display_colours.h', colour.find('.asr10-ite
 ok('Screen: VFD is ticked to start with',
    icon.find('.asr10-menus .asr10-item').filter((i, e) => $(e).text().indexOf('Screen: VFD') >= 0)
        .find('.asr10-check').length === 1);
+
+// ---- the panel's own buttons
+calls.length = 0;
+const btn = icon.find('.asr10-btn[data-code]').first();
+ok('a panel button carries its panel code', btn.length === 1 && btn.attr('data-code') !== undefined);
+ok('panel buttons are not MOD switch widgets (they would fire twice)',
+   icon.find('.asr10-btn[mod-role]').length === 0, icon.find('.asr10-btn[mod-role]').length);
+btn.trigger('mousedown'); $(document).trigger('mouseup');
+const code = btn.attr('data-code');
+ok('press sends a down event then an up event',
+   calls.filter(c => c[1] === 'command').length === 2 &&
+   calls[0][2].indexOf('btn:' + code + ':1|') === 0 &&
+   calls[1][2].indexOf('btn:' + code + ':0|') === 0, JSON.stringify(calls));
+// the bug that made buttons need two or three presses
+calls.length = 0;
+for (let i = 0; i < 3; i++) { btn.trigger('mousedown'); $(document).trigger('mouseup'); }
+const vals = calls.filter(c => c[1] === 'command').map(c => c[2]);
+ok('three presses send six events, all distinct',
+   vals.length === 6 && new Set(vals).size === 6, vals.join(' '));
+calls.length = 0;
+icon.find('.asr10-btn[data-command=eject]').trigger('mousedown');
+ok('the eject hotspot sends an eject event',
+   calls.some(c => c[1] === 'command' && c[2].indexOf('eject|') === 0), JSON.stringify(calls));
 
 // ---- status line
 ev({ type: 'change', uri: 'x#status', value: 'Saved slot 3' });
