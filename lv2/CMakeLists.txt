@@ -39,7 +39,7 @@ set_target_properties(asr10core_lv2 PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # ---- the plug-in
 add_library(asr10_lv2 MODULE
-  asr10_lv2.cpp
+  asr10_lv2.cpp asr10_menu.cpp
   ${EMU}/plugin/source/asr10_engine.cpp)
 target_include_directories(asr10_lv2 PRIVATE ${EMU}/plugin/source ${EMU}/src ${LV2_INCLUDE_DIRS})
 target_link_libraries(asr10_lv2 PRIVATE asr10core_lv2 ${CMAKE_DL_LIBS})

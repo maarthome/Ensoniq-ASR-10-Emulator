@@ -32,15 +32,34 @@
 #define ASR10_STATE_URI  ASR10_URI "#machine"
 #define ASR10_SCSI_URI   ASR10_URI "#scsi"
 #define ASR10_SCSITYPE_URI ASR10_URI "#scsiTypes"
+// Properties the MOD GUI's menus drive. The X11 GUI calls the UI interface directly and
+// opens zenity for a file dialog; a web page can do neither, so it asks over patch messages.
+#define ASR10_FLOPPYDIR_URI  ASR10_URI "#floppyDir"
+#define ASR10_FLOPPYLIST_URI ASR10_URI "#floppyList"
+#define ASR10_DRIVEDIR_URI   ASR10_URI "#driveDir"
+#define ASR10_DRIVELIST_URI  ASR10_URI "#driveList"
+#define ASR10_SCSIMOUNT_URI  ASR10_URI "#scsiMount"
+#define ASR10_SCSIBUS_URI    ASR10_URI "#scsiBus"
+#define ASR10_STATESLOTS_URI ASR10_URI "#stateSlots"
+#define ASR10_STATESAVE_URI  ASR10_URI "#stateSave"
+#define ASR10_STATELOAD_URI  ASR10_URI "#stateLoad"
+#define ASR10_STATEDIR_URI   ASR10_URI "#stateDir"
+#define ASR10_COMMAND_URI    ASR10_URI "#command"
+#define ASR10_STATUS_URI     ASR10_URI "#status"
 
 #include "ports.inc"
 #include "asr10_ui_iface.h"
+#include "asr10_menu.h"
+#include <atomic>
 
 struct Urids {
     LV2_URID midi_event;
     LV2_URID atom_Path, atom_URID, atom_Object, atom_Sequence, atom_eventTransfer;
     LV2_URID patch_Set, patch_Get, patch_property, patch_value;
     LV2_URID floppy, machine, scsi, scsi_types, atom_Chunk, atom_String;
+    LV2_URID atom_Int;
+    LV2_URID floppy_dir, floppy_list, drive_dir, drive_list, scsi_mount, scsi_bus;
+    LV2_URID state_slots, state_save, state_load, state_dir, command, status;
 };
 
 struct Asr10Lv2 {
@@ -66,6 +85,14 @@ struct Asr10Lv2 {
     float ui_volume = 1.0f, ui_data = 0.5f;   // slider positions, for the UI and for the host
     uint32_t last_updates = ~0u;
     std::string floppy_path;          // what the host asked for / what is in the drive
+
+    // The menus. The worker thread writes these and then publishes the bit; run() reads a
+    // string only once its bit is set and clears the bit, so the two never touch at once.
+    enum { S_FLOPPY_LIST = 1, S_DRIVE_LIST = 2, S_SCSI_BUS = 4, S_SLOTS = 8,
+           S_DIRS = 16, S_STATUS = 32, S_FLOPPY = 64 };
+    std::atomic<uint32_t> pending{0};
+    std::string floppy_dir, drive_dir, state_dir;
+    std::string floppy_list, drive_list, scsi_bus_text, slots_text, status_text;
     std::string bundle_path;
     std::vector<EngineMidi> midi_in;
     std::vector<float> silence;       // for outputs the host left unconnected
@@ -94,6 +121,19 @@ static void map_urids(Asr10Lv2 *self) {
     u.scsi              = m->map(m->handle, ASR10_SCSI_URI);
     u.scsi_types        = m->map(m->handle, ASR10_SCSITYPE_URI);
     u.atom_String       = m->map(m->handle, LV2_ATOM__String);
+    u.atom_Int          = m->map(m->handle, LV2_ATOM__Int);
+    u.floppy_dir        = m->map(m->handle, ASR10_FLOPPYDIR_URI);
+    u.floppy_list       = m->map(m->handle, ASR10_FLOPPYLIST_URI);
+    u.drive_dir         = m->map(m->handle, ASR10_DRIVEDIR_URI);
+    u.drive_list        = m->map(m->handle, ASR10_DRIVELIST_URI);
+    u.scsi_mount        = m->map(m->handle, ASR10_SCSIMOUNT_URI);
+    u.scsi_bus          = m->map(m->handle, ASR10_SCSIBUS_URI);
+    u.state_slots       = m->map(m->handle, ASR10_STATESLOTS_URI);
+    u.state_save        = m->map(m->handle, ASR10_STATESAVE_URI);
+    u.state_load        = m->map(m->handle, ASR10_STATELOAD_URI);
+    u.state_dir         = m->map(m->handle, ASR10_STATEDIR_URI);
+    u.command           = m->map(m->handle, ASR10_COMMAND_URI);
+    u.status            = m->map(m->handle, ASR10_STATUS_URI);
 }
 
 // tell the host which disk is in the drive
@@ -107,6 +147,150 @@ static void send_floppy(Asr10Lv2 *self, uint32_t frame) {
     lv2_atom_forge_key(&self->forge, self->urids.patch_value);
     lv2_atom_forge_path(&self->forge, self->floppy_path.c_str(), (uint32_t)self->floppy_path.size());
     lv2_atom_forge_pop(&self->forge, &f);
+}
+
+// A property as a string. Returns false when it would not fit what is left of the notify
+// buffer: the caller puts the bit back and it goes out on a later cycle rather than being
+// forged half way and corrupting the sequence.
+static bool send_str(Asr10Lv2 *self, LV2_URID prop, const std::string &v) {
+    if (self->forge.offset + v.size() + 128 > self->forge.size) return false;
+    LV2_Atom_Forge_Frame f;
+    lv2_atom_forge_frame_time(&self->forge, 0);
+    lv2_atom_forge_object(&self->forge, &f, 0, self->urids.patch_Set);
+    lv2_atom_forge_key(&self->forge, self->urids.patch_property);
+    lv2_atom_forge_urid(&self->forge, prop);
+    lv2_atom_forge_key(&self->forge, self->urids.patch_value);
+    lv2_atom_forge_string(&self->forge, v.c_str(), (uint32_t)v.size());
+    lv2_atom_forge_pop(&self->forge, &f);
+    return true;
+}
+
+// ------------------------------------------------------------------ the menus' worker
+//
+// Listing a folder, and reading or writing a save state, are file system work: they must
+// never happen in run(). They go to the LV2 worker thread, which may block. The engine's
+// own calls are safe to make from here - the X11 GUI already calls them from its UI thread
+// and they take the engine's lock.
+
+enum MenuOp { OP_LIST_FLOPPY = 1, OP_LIST_DRIVES, OP_SLOTS, OP_STATE_SAVE, OP_STATE_LOAD,
+              OP_SAVE_DISK };
+struct MenuJob { int op; int slot; };
+
+// A listing has to fit the notify port's buffer with room to spare, so it is capped rather
+// than risking a half written atom. The page is told when that happened.
+static const size_t MENU_MAX = 24000;
+
+static void cap_list(std::string &s) {
+    if (s.size() <= MENU_MAX) return;
+    size_t cut = s.rfind('\n', MENU_MAX);
+    s.resize(cut == std::string::npos ? MENU_MAX : cut + 1);
+    s += "\ttruncated\t0\n";
+}
+
+static void publish(Asr10Lv2 *self, uint32_t bits) {
+    self->pending.fetch_or(bits, std::memory_order_release);
+}
+
+static void set_status(Asr10Lv2 *self, const std::string &text) {
+    self->status_text = text;
+    publish(self, Asr10Lv2::S_STATUS);
+}
+
+static std::string scsi_bus_text(Asr10Lv2 *self) {
+    EngineSnapshot snap = self->engine.snapshot();
+    std::string out;
+    for (int i = 0; i < 8; ++i) {
+        out += std::to_string(i);
+        out += '\t';
+        const std::string &b = snap.bus[i];
+        if (b.find('\t') == std::string::npos && b.find('\n') == std::string::npos) out += b;
+        out += '\n';
+    }
+    return out;
+}
+
+static LV2_Worker_Status work(LV2_Handle instance, LV2_Worker_Respond_Function,
+                              LV2_Worker_Respond_Handle, uint32_t size, const void *data) {
+    auto *self = (Asr10Lv2 *)instance;
+    if (size < sizeof(MenuJob) || !data) return LV2_WORKER_ERR_UNKNOWN;
+    const MenuJob job = *(const MenuJob *)data;
+
+    switch (job.op) {
+        case OP_LIST_FLOPPY:
+            self->floppy_list = asr10_menu::list_floppies(self->floppy_dir);
+            cap_list(self->floppy_list);
+            publish(self, Asr10Lv2::S_FLOPPY_LIST);
+            break;
+        case OP_LIST_DRIVES:
+            self->drive_list = asr10_menu::list_drives(self->drive_dir);
+            cap_list(self->drive_list);
+            publish(self, Asr10Lv2::S_DRIVE_LIST);
+            break;
+        case OP_SLOTS:
+            self->slots_text = asr10_menu::state_slots(self->state_dir);
+            publish(self, Asr10Lv2::S_SLOTS);
+            break;
+        case OP_STATE_SAVE: {
+            std::string err;
+            const std::vector<uint8_t> m = self->engine.machine_state();
+            const bool ok = asr10_menu::save_state(self->state_dir, job.slot,
+                                                   self->engine.floppy_path(), m, err);
+            set_status(self, ok ? "Saved slot " + std::to_string(job.slot + 1)
+                                : "Slot " + std::to_string(job.slot + 1) + ": " + err);
+            self->slots_text = asr10_menu::state_slots(self->state_dir);
+            publish(self, Asr10Lv2::S_SLOTS);
+            break;
+        }
+        case OP_STATE_LOAD: {
+            std::string err, floppy;
+            std::vector<uint8_t> m;
+            if (!asr10_menu::load_state(self->state_dir, job.slot, floppy, m, err)) {
+                set_status(self, "Slot " + std::to_string(job.slot + 1) + ": " + err);
+                break;
+            }
+            self->floppy_path = floppy;
+            self->engine.restore(floppy, self->engine.scsi_paths(), m);
+            set_status(self, "Loaded slot " + std::to_string(job.slot + 1));
+            publish(self, Asr10Lv2::S_FLOPPY | Asr10Lv2::S_SCSI_BUS);
+            break;
+        }
+        case OP_SAVE_DISK:
+            self->engine.save_floppy();
+            set_status(self, "Disk saved");
+            break;
+        default: return LV2_WORKER_ERR_UNKNOWN;
+    }
+    return LV2_WORKER_SUCCESS;
+}
+
+static void schedule(Asr10Lv2 *self, int op, int slot = 0) {
+    if (!self->schedule) return;
+    const MenuJob job{ op, slot };
+    self->schedule->schedule_work(self->schedule->handle, sizeof job, &job);
+}
+
+// Anything the worker has finished goes out here, at the end of the cycle.
+static void flush_pending(Asr10Lv2 *self) {
+    uint32_t bits = self->pending.exchange(0, std::memory_order_acquire);
+    if (!bits) return;
+    uint32_t again = 0;
+    if (bits & Asr10Lv2::S_DIRS) {
+        if (!send_str(self, self->urids.floppy_dir, self->floppy_dir) ||
+            !send_str(self, self->urids.drive_dir, self->drive_dir) ||
+            !send_str(self, self->urids.state_dir, self->state_dir)) again |= Asr10Lv2::S_DIRS;
+    }
+    if (bits & Asr10Lv2::S_FLOPPY_LIST)
+        if (!send_str(self, self->urids.floppy_list, self->floppy_list)) again |= Asr10Lv2::S_FLOPPY_LIST;
+    if (bits & Asr10Lv2::S_DRIVE_LIST)
+        if (!send_str(self, self->urids.drive_list, self->drive_list)) again |= Asr10Lv2::S_DRIVE_LIST;
+    if (bits & Asr10Lv2::S_SCSI_BUS)
+        if (!send_str(self, self->urids.scsi_bus, self->scsi_bus_text)) again |= Asr10Lv2::S_SCSI_BUS;
+    if (bits & Asr10Lv2::S_SLOTS)
+        if (!send_str(self, self->urids.state_slots, self->slots_text)) again |= Asr10Lv2::S_SLOTS;
+    if (bits & Asr10Lv2::S_STATUS)
+        if (!send_str(self, self->urids.status, self->status_text)) again |= Asr10Lv2::S_STATUS;
+    if (bits & Asr10Lv2::S_FLOPPY) send_floppy(self, 0);
+    if (again) self->pending.fetch_or(again, std::memory_order_release);
 }
 
 // ------------------------------------------------------------------ LV2
@@ -153,6 +337,13 @@ static LV2_Handle instantiate(const LV2_Descriptor *, double rate,
     self->rate = rate > 0 ? rate : 48000;
     self->disp_period = (int)(self->rate / 20.0);     // refresh the display ports at 20 Hz
     self->engine.set_fast_disk(false);               // a plug-in cannot overrun its block
+
+    // Where the menus start looking. The same places the X11 GUI uses: what the stand-alone
+    // program has configured, else the folders shipped in the bundle.
+    Asr10Engine::Folders f = self->engine.folders();
+    self->floppy_dir = !f.floppy.empty()      ? f.floppy      : asr10_module_dir() + "/floppies";
+    self->drive_dir  = !f.scsi_drives.empty() ? f.scsi_drives : asr10_module_dir() + "/scsi";
+    self->state_dir  = user + "/states";
     return (LV2_Handle)self;
 }
 
@@ -200,7 +391,13 @@ static void run(LV2_Handle instance, uint32_t n_samples) {
                 } else if (ev->body.type == self->urids.atom_Object) {
                     const auto *obj = (const LV2_Atom_Object *)&ev->body;
                     if (obj->body.otype == self->urids.patch_Get) {
-                        send_floppy(self, (uint32_t)ev->time.frames);
+                        // a page that has just opened knows nothing: send the lot
+                        self->scsi_bus_text = scsi_bus_text(self);
+                        publish(self, Asr10Lv2::S_DIRS | Asr10Lv2::S_SCSI_BUS |
+                                      Asr10Lv2::S_STATUS | Asr10Lv2::S_FLOPPY);
+                        schedule(self, OP_SLOTS);
+                        schedule(self, OP_LIST_FLOPPY);
+                        schedule(self, OP_LIST_DRIVES);
                     } else if (obj->body.otype == self->urids.patch_Set) {
                         const LV2_Atom *prop = nullptr, *val = nullptr;
                         lv2_atom_object_get(obj, self->urids.patch_property, &prop,
@@ -215,6 +412,44 @@ static void run(LV2_Handle instance, uint32_t n_samples) {
                             else
                                 self->engine.eject_disk();
                             send_floppy(self, (uint32_t)ev->time.frames);
+                        } else if (prop && val) {
+                            const LV2_URID id = ((const LV2_Atom_URID *)prop)->body;
+                            const char *str = val->type == self->urids.atom_String ||
+                                              val->type == self->urids.atom_Path
+                                            ? (const char *)(val + 1) : nullptr;
+                            const int num = val->type == self->urids.atom_Int
+                                          ? ((const LV2_Atom_Int *)val)->body : -1;
+
+                            if (id == self->urids.floppy_dir && str) {
+                                self->floppy_dir = str;
+                                schedule(self, OP_LIST_FLOPPY);
+                            } else if (id == self->urids.drive_dir && str) {
+                                self->drive_dir = str;
+                                schedule(self, OP_LIST_DRIVES);
+                            } else if (id == self->urids.state_save && num >= 0 && num < 8) {
+                                schedule(self, OP_STATE_SAVE, num);
+                            } else if (id == self->urids.state_load && num >= 0 && num < 8) {
+                                schedule(self, OP_STATE_LOAD, num);
+                            } else if (id == self->urids.scsi_mount && str) {
+                                // "<id>\t<path>"; an empty path unmounts that ID
+                                const char *tab = strchr(str, '\t');
+                                const int bus = atoi(str);
+                                if (bus >= 0 && bus < 8) {
+                                    if (tab && tab[1]) self->engine.mount_scsi(bus, tab + 1, 0);
+                                    else               self->engine.unmount_scsi(bus);
+                                    self->scsi_bus_text = scsi_bus_text(self);
+                                    publish(self, Asr10Lv2::S_SCSI_BUS);
+                                }
+                            } else if (id == self->urids.command && str) {
+                                if      (!strcmp(str, "saveDisk"))       schedule(self, OP_SAVE_DISK);
+                                else if (!strcmp(str, "rescanFloppies")) schedule(self, OP_LIST_FLOPPY);
+                                else if (!strcmp(str, "rescanDrives"))   schedule(self, OP_LIST_DRIVES);
+                                else if (!strcmp(str, "slots"))          schedule(self, OP_SLOTS);
+                                else if (!strcmp(str, "reloadSettings")) {
+                                    self->engine.check_settings();
+                                    set_status(self, "Settings reloaded");
+                                }
+                            }
                         }
                     }
                 }
@@ -338,6 +573,7 @@ static void run(LV2_Handle instance, uint32_t n_samples) {
             i += len;
         }
 
+        flush_pending(self);
         lv2_atom_forge_pop(&self->forge, &seq);
     }
 }
@@ -483,6 +719,7 @@ static void ui_restore_state(LV2_Handle h, const char *floppy, const uint8_t *m,
 
 static const void *extension_data(const char *uri) {
     static const LV2_State_Interface state_iface = { save, restore };
+    static const LV2_Worker_Interface worker_iface = { work, nullptr, nullptr };
     static const Asr10UiIface ui_iface = {
         ui_snapshot, ui_button, ui_analog, ui_insert, ui_eject,
         ui_in_level, ui_set_in_level, ui_colour, ui_lcd, ui_reset, ui_check,
@@ -491,6 +728,7 @@ static const void *extension_data(const char *uri) {
         ui_folder, ui_user_dir, ui_module_dir, ui_machine_state, ui_restore_state
     };
     if (!strcmp(uri, LV2_STATE__interface)) return &state_iface;
+    if (!strcmp(uri, LV2_WORKER__interface)) return &worker_iface;
     if (!strcmp(uri, ASR10_UI_IFACE_URI)) return &ui_iface;
     return nullptr;
 }
