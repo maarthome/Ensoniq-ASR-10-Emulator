@@ -172,6 +172,9 @@ void Asr10Engine::ensure_frames(size_t frames) {
 void Asr10Engine::process(float *const *out, const float *in_l, const float *in_r, int frames,
                           const std::vector<EngineMidi> &midi, const bool aux_active[3]) {
     std::lock_guard<std::mutex> g(g_mx);
+    // When the disk runs ahead below, it may only use time this block has not already
+    // spent, so the start is noted here rather than at the catch-up itself.
+    const auto t_block = std::chrono::steady_clock::now();
     if (!ok || frames <= 0) {
         for (int c = 0; c < 10; c++) if (out[c]) memset(out[c], 0, sizeof(float) * (frames > 0 ? frames : 0));
         return;
@@ -233,12 +236,24 @@ void Asr10Engine::process(float *const *out, const float *in_l, const float *in_
     }
     if (fast) {
         using clk = std::chrono::steady_clock;
-        const auto t0 = clk::now();
-        const double budget = 0.4 * frames / fs;
-        const int64_t step = (int64_t)(m->cpu_clock / 1000);     // 1 ms of the machine's time
-        while (m->disk_busy() && std::chrono::duration<double>(clk::now() - t0).count() < budget) {
-            m->run(step);
-            m->audio.clear(); m->audio_aux.clear(); m->audio_dig.clear();
+        // The old rule was 40% of the block's duration, spent on top of everything above:
+        // the block then wanted about 140% of the time it had, so a shared graph xran for
+        // as long as the disk was busy. The run-ahead now gets only what this block has
+        // left - the time its own work did not use - and never takes the block past
+        // SHARE of its period, which leaves room for the rest of the graph and for jitter.
+        // On a machine where the emulation is cheap that is most of the period, so a load
+        // is still far quicker than real time; on a busy one it quietly does less.
+        const double SHARE = 0.60;
+        const double period = (double)frames / fs;
+        const double used = std::chrono::duration<double>(clk::now() - t_block).count();
+        const double budget = std::min(SHARE * period - used, 0.5 * period);
+        if (budget > 0.0) {
+            const auto t0 = clk::now();
+            const int64_t step = (int64_t)(m->cpu_clock / 1000);     // 1 ms of the machine's time
+            while (m->disk_busy() && std::chrono::duration<double>(clk::now() - t0).count() < budget) {
+                m->run(step);
+                m->audio.clear(); m->audio_aux.clear(); m->audio_dig.clear();
+            }
         }
         m->audio.clear(); m->audio_aux.clear(); m->audio_dig.clear();
     }
