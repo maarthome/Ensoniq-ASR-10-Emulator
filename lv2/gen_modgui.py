@@ -123,7 +123,9 @@ css = f""".mod-asr10 {{ position: relative; width: {IW}px; height: {IH + BAR}px;
 }}
 /* Jacks down the two side bezels, clear of the panel's own controls. */
 .mod-asr10 .mod-pedal-input,
-.mod-asr10 .mod-pedal-output {{ position: absolute; top: {96 + BAR}px; z-index: 6; }}
+.mod-asr10 .mod-pedal-output {{
+    position: absolute; top: 50%; transform: translateY(-50%); z-index: 6;
+}}
 .mod-asr10 .mod-pedal-input  {{ left: 0; }}
 .mod-asr10 .mod-pedal-output {{ right: 0; }}
 .mod-asr10 .mod-input,
@@ -203,6 +205,14 @@ css = f""".mod-asr10 {{ position: relative; width: {IW}px; height: {IH + BAR}px;
     background: rgba(255,255,255,0); transition: background .06s linear;
 }}
 .mod-asr10 .asr10-btn:hover  {{ background: rgba(255,255,255,0.10); }}
+.mod-asr10 .asr10-btn.lit-red {{
+    background: rgba(255,60,48,0.55);
+    box-shadow: 0 0 7px 1px rgba(255,60,48,0.65) inset, 0 0 5px rgba(255,60,48,0.45);
+}}
+.mod-asr10 .asr10-btn.lit-green {{
+    background: rgba(60,255,120,0.55);
+    box-shadow: 0 0 7px 1px rgba(60,255,120,0.65) inset, 0 0 5px rgba(60,255,120,0.45);
+}}
 .mod-asr10 .asr10-btn.held   {{ background: rgba(0,0,0,0.45); box-shadow: inset 0 1px 2px rgba(0,0,0,.6); }}
 .mod-asr10 .asr10-slider {{ position: absolute; cursor: ns-resize; }}
 .mod-asr10 .asr10-slider .asr10-cap {{
@@ -443,6 +453,23 @@ function (event, funcs) {
 
   function close() { m.open = -1; m.dialog = ''; render(); }
 
+  // Instrument 1-8 light red when a sound is loaded and green when it is the one being
+  // played, and either can blink: Panel::ind[0..7] is the red state and ind[8..15] the
+  // selected one, each 0 off, 1 on, 2 blinking. The faceplate is drawn unlit, so the
+  // state is painted over the button here, as the native renderer does.
+  function paintLeds() {
+    if (!st.ind) return;
+    for (var i = 0; i < 8; i++) {
+      var el = icon.find('.asr10-btn[data-symbol="inst' + (i + 1) + '"]');
+      if (!el.length) continue;
+      var red = st.ind[i] | 0, sel = st.ind[8 + i] | 0;
+      var on = function (v) { return v === 1 || (v === 2 && st.blink); };
+      // selected wins: an instrument being played is also a loaded one
+      el.toggleClass('lit-green', on(sel))
+        .toggleClass('lit-red', !on(sel) && on(red));
+    }
+  }
+
   // The panel's own buttons. They are bound here rather than left to MOD's switch widget,
   // which sets a trigger port to its maximum on mouse down and never puts it back: the
   // press after that is no change at all and is thrown away, so a button works once and
@@ -636,6 +663,7 @@ function (event, funcs) {
     paint();
     render();
     bindButtons();
+    paintLeds();
     // a click anywhere else closes an open menu, as it does in the X11 GUI
     if (!st.closer) {
       st.closer = function () { if (m.open >= 0) { m.open = -1; render(); } };
@@ -647,7 +675,7 @@ function (event, funcs) {
     if (st.timer) clearInterval(st.timer);
     st.timer = setInterval(function () {
       st.blink = !st.blink;
-      if (canvas && canvas.isConnected) ASR10.draw(canvas, st);
+      if (canvas && canvas.isConnected) { ASR10.draw(canvas, st); paintLeds(); }
       else clearInterval(st.timer);
     }, 250);
   } else if (event.type === 'change') {
@@ -677,6 +705,14 @@ function (event, funcs) {
 
   function apply(st, sym, value) {
     if (sym === 'fast_disk') { st.menu.fastDisk = value > 0.5; render(); return false; }
+    var mi = /^ind(\\d)$/.exec(sym);
+    if (mi) {
+      if (!st.ind) st.ind = new Array(16).fill(0);
+      var b = (parseInt(mi[1], 10) - 1) * 8, iv = value | 0;
+      for (var k = 0; k < 8; k++) st.ind[b + k] = (iv >> (k * 2)) & 3;
+      paintLeds();
+      return false;
+    }
     var m = /^disp(\\d\\d)$/.exec(sym);
     if (m) { st.chars[parseInt(m[1], 10) - 1] = value; return true; }
     m = /^annun(\\d)$/.exec(sym);

@@ -158,6 +158,23 @@ icon.find('.asr10-btn[data-command=eject]').trigger('mousedown');
 ok('the eject hotspot sends an eject event',
    calls.some(c => c[1] === 'command' && c[2].indexOf('eject|') === 0), JSON.stringify(calls));
 
+// ---- instrument LEDs: ind1 is the red 'loaded' state, ind2 the selected one,
+// two bits per instrument, 0 off / 1 on / 2 blinking
+const inst = n => icon.find('.asr10-btn[data-symbol="inst' + n + '"]');
+ev({ type: 'change', symbol: 'ind1', value: 1 });        // instrument 1 loaded
+ok('a loaded instrument lights red', inst(1).hasClass('lit-red'));
+ok('its neighbour stays dark', !inst(2).hasClass('lit-red') && !inst(2).hasClass('lit-green'));
+ev({ type: 'change', symbol: 'ind1', value: 1 + (1 << 4) });   // 1 and 3 loaded
+ok('the bits map to the right instruments',
+   inst(3).hasClass('lit-red') && !inst(2).hasClass('lit-red'));
+ev({ type: 'change', symbol: 'ind2', value: 1 });        // instrument 1 selected
+ok('a selected instrument goes green, not red',
+   inst(1).hasClass('lit-green') && !inst(1).hasClass('lit-red'));
+ev({ type: 'change', symbol: 'ind1', value: 0 });
+ev({ type: 'change', symbol: 'ind2', value: 0 });
+ok('clearing both turns the lamps off',
+   !inst(1).hasClass('lit-red') && !inst(1).hasClass('lit-green'));
+
 // ---- status line
 ev({ type: 'change', uri: 'x#status', value: 'Saved slot 3' });
 ok('the status line shows what the plug-in reported',
