@@ -13,9 +13,20 @@ from gen_ports import BUTTONS          # symbol <-> panel code, the one table
 HERE = pathlib.Path(__file__).parent
 G = json.loads((HERE / "modgui" / "panel.json").read_text())
 IW, IH = G["image"]["w"], G["image"]["h"]
+# A jack is 56px tall on the device and the output side carries nine - eight audio and the
+# MIDI - so the faceplate must be at least 9*56 tall or the last ones hang off the panel.
+# Scaling the jacks instead does not work: MOD places a plug from measured coordinates, so
+# anything that scales the box leaves the plug sitting beside its socket. The pedal is
+# enlarged by the same factor in both directions, so the faceplate keeps its proportions
+# and every hot spot, lamp and cap follows - all of them are percentages.
+JACK_H, N_OUT_JACKS = 56, 9
+_need = JACK_H * N_OUT_JACKS + 24      # a little slack, so they are not edge to edge
+PED_SCALE = max(1.0, _need / IH)
+PED_W, PED_H = round(IW * PED_SCALE), round(IH * PED_SCALE)
 
 PLUGIN_URI = "https://github.com/maarthome/Ensoniq-ASR-10-Emulator#asr10"
 BAR = 26          # height of the drawn menu bar, as in the X11 GUI
+
 
 # The View > Colour list comes from src/display_colours.h so the two GUIs offer the same
 # choices in the same order, rather than a copy that drifts.
@@ -217,7 +228,7 @@ except Exception:
 PANEL_B64 = base64.b64encode(_data).decode()
 print(f"faceplate embedded: {len(_data)} bytes -> {len(PANEL_B64)} base64")
 
-css = f""".mod-asr10 {{ position: relative; width: {IW}px; height: {IH + BAR}px; }}
+css = f""".mod-asr10 {{ position: relative; width: {PED_W}px; height: {PED_H + BAR}px; }}
 /* NOTE: .asr10-face must not set a z-index. It would become a stacking context, and the
    controls inside it could then never rise above this handle whatever their own z-index:
    the handle would take every press and the panel would be one big move cursor.
@@ -249,11 +260,7 @@ css = f""".mod-asr10 {{ position: relative; width: {IW}px; height: {IH + BAR}px;
 .mod-asr10 .mod-pedal-output {{ right: 0; align-items: flex-end; }}
 .mod-asr10 .mod-input,
 .mod-asr10 .mod-output {{ display: block; margin: 0; flex: 0 0 auto; }}
-/* A jack is 56px tall and the output side has nine of them - 504px against 392px of
-   faceplate - so at full size four of them hang off the panel. zoom scales the box as
-   well as the picture, unlike transform, so the column really does become shorter. */
-.mod-asr10 .mod-input,
-.mod-asr10 .mod-output {{ zoom: 0.70; }}
+
 
 /* ---- the menu bar: File View Settings OEX Floppy SCSI States, as the X11 GUI draws it */
 .mod-asr10 .asr10-menubar {{

@@ -1,4 +1,4 @@
-.mod-asr10 { position: relative; width: 1400px; height: 418px; }
+.mod-asr10 { position: relative; width: 1886px; height: 554px; }
 /* NOTE: .asr10-face must not set a z-index. It would become a stacking context, and the
    controls inside it could then never rise above this handle whatever their own z-index:
    the handle would take every press and the panel would be one big move cursor.
@@ -30,11 +30,7 @@
 .mod-asr10 .mod-pedal-output { right: 0; align-items: flex-end; }
 .mod-asr10 .mod-input,
 .mod-asr10 .mod-output { display: block; margin: 0; flex: 0 0 auto; }
-/* A jack is 56px tall and the output side has nine of them - 504px against 392px of
-   faceplate - so at full size four of them hang off the panel. zoom scales the box as
-   well as the picture, unlike transform, so the column really does become shorter. */
-.mod-asr10 .mod-input,
-.mod-asr10 .mod-output { zoom: 0.70; }
+
 
 /* ---- the menu bar: File View Settings OEX Floppy SCSI States, as the X11 GUI draws it */
 .mod-asr10 .asr10-menubar {
