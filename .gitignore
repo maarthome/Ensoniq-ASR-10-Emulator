@@ -20,3 +20,4 @@ scsi/*
 *.ede
 floppies/*
 !floppies/README.txt
+lv2/modgui/.panel-capless.png

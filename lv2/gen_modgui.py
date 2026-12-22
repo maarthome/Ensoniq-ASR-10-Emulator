@@ -88,12 +88,17 @@ for _i in range(8):
 # filmstrip, which needs a sprite sheet and does nothing without one. The GUI handles its
 # own input now, so they are real controls again - and Data Entry matters, because it is
 # how the machine's file lists are browsed.
+# Measured off the faceplate before it was painted out: the cap is 32x26 and the rect in
+# panel.json is where its centre travels, which is why the cap is placed by its middle.
+CAP_W, CAP_H = 32.0, 26.0
 for _sym, _k in (("volume", "volume"), ("data", "data")):
     _r = G[_k]
     html.append(f'    <div class="asr10-slider" data-port="{_sym}" title="{_sym}" '
                 f'style="left:{pct(_r["x"],IW)}%;top:{pct(_r["y"],IH)}%;'
                 f'width:{pct(_r["w"],IW)}%;height:{pct(_r["h"],IH)}%">'
-                f'<div class="asr10-cap"></div></div>')
+                f'<div class="asr10-cap" style="'
+                f'left:{pct((_r["w"] - CAP_W) / 2, _r["w"])}%;width:{pct(CAP_W, _r["w"])}%;'
+                f'height:{pct(CAP_H, _r["h"])}%"></div></div>')
 _in = G["input"]
 html.append(f'    <div class="asr10-knob" data-port="input_level" title="input level" '
             f'style="left:{pct(_in["cx"] - _in["r"], IW)}%;top:{pct(_in["cy"] - _in["r"], IH)}%;'
@@ -143,12 +148,49 @@ html += [
     '</div>']
 (HERE / "modgui" / "asr10.html").write_text("\n".join(html) + "\n")
 
+# The faceplate is rendered with the faders wherever they stood, and that cap is part of
+# the picture: drawing a live one over it leaves two caps on the track, one of them stuck.
+# The baked cap is painted out here - a fader track is uniform down its length, so a clean
+# row of it copied over the cap's rows is exactly what belongs there - and the live cap is
+# then the only one.
+def _erase_cap(img, r):
+    from PIL import Image
+    OVER = 22
+    x0, y0 = int(r["x"]) - 10, int(r["y"]) - OVER
+    x1, y1 = int(r["x"] + r["w"]) + 10, int(r["y"] + r["h"]) + OVER
+    x0, y0 = max(0, x0), max(0, y0)
+    x1, y1 = min(img.width, x1), min(img.height, y1)
+    band = img.crop((x0, y0, x1, y1))
+    rows = []
+    for yy in range(band.height):
+        row = list(band.crop((0, yy, band.width, yy + 1)).convert("L").getdata())
+        rows.append((sum(row) / len(row), yy))
+    rows.sort()
+    clean_y = rows[len(rows) // 2][1]          # the median row: track, not cap
+    clean = band.crop((0, clean_y, band.width, clean_y + 1))
+    for yy in range(band.height):
+        band.paste(clean, (0, yy))
+    img.paste(band, (x0, y0))
+
+try:
+    from PIL import Image as _Im
+    _plate = _Im.open(HERE / "modgui" / "panel.png").convert("RGB")
+    for _k in ("volume", "data"):
+        _erase_cap(_plate, G[_k])
+    _capless = HERE / "modgui" / ".panel-capless.png"
+    _plate.save(_capless)
+    _PANEL_SRC = _capless
+    print("faders painted out of the faceplate")
+except Exception as _e:                        # without Pillow the old picture is used
+    _PANEL_SRC = HERE / "modgui" / "panel.png"
+    print(f"could not paint out the faders ({_e}); the baked caps will show")
+
 # The faceplate goes into the stylesheet as a data URI. MOD serves the stylesheet itself,
 # so there is no resource URL to resolve and nothing to get wrong - two attempts at guessing
 # how the GUI should reach panel.png both ended with a transparent panel. Quantised to 256
 # colours first: visually identical on this artwork, a third of the bytes.
 import base64, subprocess, tempfile, os
-_png = HERE / "modgui" / "panel.png"
+_png = _PANEL_SRC
 _small = os.path.join(tempfile.gettempdir(), "asr10_panel_q.png")
 try:
     subprocess.run(["convert", str(_png), "-strip", "-colors", "256", "PNG8:" + _small],
@@ -191,6 +233,11 @@ css = f""".mod-asr10 {{ position: relative; width: {IW}px; height: {IH + BAR}px;
 .mod-asr10 .mod-pedal-output {{ right: 0; align-items: flex-end; }}
 .mod-asr10 .mod-input,
 .mod-asr10 .mod-output {{ display: block; margin: 0; flex: 0 0 auto; }}
+/* A jack is 56px tall and the output side has nine of them - 504px against 392px of
+   faceplate - so at full size four of them hang off the panel. zoom scales the box as
+   well as the picture, unlike transform, so the column really does become shorter. */
+.mod-asr10 .mod-input,
+.mod-asr10 .mod-output {{ zoom: 0.70; }}
 
 /* ---- the menu bar: File View Settings OEX Floppy SCSI States, as the X11 GUI draws it */
 .mod-asr10 .asr10-menubar {{
@@ -282,8 +329,15 @@ css = f""".mod-asr10 {{ position: relative; width: {IW}px; height: {IH + BAR}px;
 .mod-asr10 .asr10-btn.held   {{ background: rgba(0,0,0,0.45); box-shadow: inset 0 1px 2px rgba(0,0,0,.6); }}
 .mod-asr10 .asr10-slider {{ position: absolute; cursor: ns-resize; z-index: 2; pointer-events: auto; }}
 .mod-asr10 .asr10-slider .asr10-cap {{
-    position: absolute; left: -9px; width: 26px; height: 11px; border-radius: 2px;
-    background: linear-gradient(#6f7177, #3b3d42); border: 1px solid #85878d; pointer-events: none;
+    position: absolute; border-radius: 2px; pointer-events: none;
+    /* placed by its middle, because the track rect is where the cap's centre travels */
+    transform: translateY(-50%);
+    background: linear-gradient(#55575c, #2e3034);
+    border: 1px solid #16181b; box-shadow: 0 1px 2px rgba(0,0,0,.5);
+}}
+.mod-asr10 .asr10-slider .asr10-cap::after {{
+    content: ''; position: absolute; left: 12%; right: 12%; top: 50%; height: 2px;
+    margin-top: -1px; background: #e8e8e8; border-radius: 1px;
 }}
 .mod-asr10 .asr10-knob {{
     position: absolute; cursor: ns-resize; border-radius: 50%;
