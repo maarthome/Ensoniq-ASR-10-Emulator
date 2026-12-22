@@ -114,4 +114,12 @@
     position: absolute; left: -9px; width: 26px; height: 11px; border-radius: 2px;
     background: linear-gradient(#6f7177, #3b3d42); border: 1px solid #85878d; pointer-events: none;
 }
-.mod-asr10 .asr10-knob { position: absolute; cursor: ns-resize; border-radius: 50%; }
+.mod-asr10 .asr10-knob {
+    position: absolute; cursor: ns-resize; border-radius: 50%;
+    z-index: 2; pointer-events: auto;
+}
+.mod-asr10 .asr10-knob .asr10-pointer {
+    position: absolute; left: 50%; top: 8%; width: 2px; height: 42%;
+    margin-left: -1px; background: #e8eaec; border-radius: 1px;
+    transform-origin: 50% 100%; pointer-events: none;
+}

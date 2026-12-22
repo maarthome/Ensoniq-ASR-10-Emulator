@@ -211,6 +211,37 @@ ev({ type: 'change', symbol: 'ind2', value: 0 });
 ok('clearing both turns the lamps off',
    !inst(1).hasClass('lit-load') && !inst(1).hasClass('lit-sel'));
 
+// ---- Volume, Data Entry and the Input Level knob
+ok('all three continuous controls are on the panel',
+   icon.find('.asr10-slider[data-port=volume]').length === 1 &&
+   icon.find('.asr10-slider[data-port=data]').length === 1 &&
+   icon.find('.asr10-knob[data-port=input_level]').length === 1);
+calls.length = 0;
+const vol = icon.find('.asr10-slider[data-port=volume]');
+vol[0].getBoundingClientRect = () => ({ top: 100, bottom: 200, height: 100, left: 0, right: 40, width: 40 });
+vol.trigger($.Event('mousedown', { clientY: 100 }));   // the top of the track
+$(document).trigger('mouseup.asr10s');
+let v = calls.find(c => c[0] === 'port' && c[1] === 'volume');
+ok('pressing the top of the track sends the maximum', v && Math.abs(v[2] - 1) < 0.001, JSON.stringify(calls));
+calls.length = 0;
+vol.trigger($.Event('mousedown', { clientY: 175 }));   // a quarter up
+$(document).trigger('mouseup.asr10s');
+v = calls.find(c => c[0] === 'port' && c[1] === 'volume');
+ok('and part way up sends that fraction', v && Math.abs(v[2] - 0.25) < 0.001, v ? v[2] : 'none');
+ok('the cap follows the value', vol.find('.asr10-cap').css('top') === '75%', vol.find('.asr10-cap').css('top'));
+// the host moving a control moves the GUI too
+ev({ type: 'change', symbol: 'data', value: 0.5 });
+ok('a value from the host moves the cap',
+   icon.find('.asr10-slider[data-port=data] .asr10-cap').css('top') === '50%');
+calls.length = 0;
+const knob = icon.find('.asr10-knob[data-port=input_level]');
+ev({ type: 'change', symbol: 'input_level', value: 0.5 });
+knob.trigger($.Event('mousedown', { clientY: 200 }));
+$(document).trigger($.Event('mousemove.asr10s', { clientY: 140 }));  // 60px up
+$(document).trigger('mouseup.asr10s');
+const k = calls.filter(c => c[0] === 'port' && c[1] === 'input_level').pop();
+ok('dragging the knob up raises the input level', k && k[2] > 0.5 && k[2] <= 1, k ? k[2] : 'none');
+
 // ---- status line
 ev({ type: 'change', uri: 'x#status', value: 'Saved slot 3' });
 ok('the status line shows what the plug-in reported',

@@ -191,6 +191,7 @@ function (event, funcs) {
   var st = event.icon.data('asr10');
   if (!st) {
     st = { chars: new Array(22).fill(32), annun: new Array(32).fill(0), blink: true,
+           vals: {},
            menu: { colour: 0, lcd: false, open: -1, dialog: '', status: '',
                    dirs: {}, floppy: [], drives: [], bus: [], slots: '00000000' } };
     event.icon.data('asr10', st);
@@ -258,6 +259,57 @@ function (event, funcs) {
       };
       el.on('mousedown', down).on('touchstart', down);
     });
+
+    // Volume and Data Entry ride their track; Input Level is a knob turned by dragging up
+    // and down. All three are plain 0..1 control ports, so they are set directly rather
+    // than through the atom port: a continuous control sends a stream of differing values,
+    // so the host's drop-the-same-value rule never bites.
+    icon.find('.asr10-slider, .asr10-knob').each(function () {
+      var el = $(this);
+      if (el.data('asr10bound')) return;
+      el.data('asr10bound', true);
+      var port = el.attr('data-port');
+      var knob = el.hasClass('asr10-knob');
+      var startY = 0, startV = 0;
+
+      var set = function (v) {
+        v = Math.max(0, Math.min(1, v));
+        st.vals[port] = v;
+        f.set_port_value(port, v);
+        showControl(port, v);
+      };
+      var move = function (e) {
+        var pt = e.touches ? e.touches[0] : (e.originalEvent && e.originalEvent.touches
+                 ? e.originalEvent.touches[0] : e);
+        if (knob) set(startV + (startY - pt.clientY) / 120);
+        else {
+          var r = el[0].getBoundingClientRect();
+          set(r.height ? (r.bottom - pt.clientY) / r.height : 0);   // the top of the track is 1
+        }
+      };
+      var up = function () { $(document).off('mousemove.asr10s mouseup.asr10s touchmove.asr10s touchend.asr10s'); };
+      var down = function (e) {
+        e.preventDefault(); e.stopPropagation();
+        var pt = e.touches ? e.touches[0] : (e.originalEvent && e.originalEvent.touches
+                 ? e.originalEvent.touches[0] : e);
+        startY = pt.clientY;
+        startV = st.vals[port] || 0;
+        if (!knob) move(e);                 // a slider jumps to where it was pressed
+        $(document).on('mousemove.asr10s touchmove.asr10s', move)
+                   .on('mouseup.asr10s touchend.asr10s', up);
+      };
+      el.on('mousedown', down).on('touchstart', down);
+    });
+  }
+
+  // where the cap sits, and which way the pointer faces
+  function showControl(port, v) {
+    var el = icon.find('[data-port="' + port + '"]');
+    if (!el.length) return;
+    if (el.hasClass('asr10-knob'))
+      el.find('.asr10-pointer').css('transform', 'rotate(' + (-140 + 280 * v) + 'deg)');
+    else
+      el.find('.asr10-cap').css('top', ((1 - v) * 100) + '%');
   }
 
   function render() {
@@ -499,6 +551,11 @@ function (event, funcs) {
 
   function apply(st, sym, value) {
     if (sym === 'fast_disk') { st.menu.fastDisk = value > 0.5; render(); return false; }
+    if (sym === 'volume' || sym === 'data' || sym === 'input_level') {
+      st.vals[sym] = value;
+      showControl(sym, value);
+      return false;
+    }
     var mi = /^ind(\d)$/.exec(sym);
     if (mi) {
       if (!st.ind) st.ind = new Array(16).fill(0);
