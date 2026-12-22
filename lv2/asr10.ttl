@@ -95,6 +95,13 @@
     doap:name "ASR-10 Emulator" ;
     doap:license <https://www.gnu.org/licenses/gpl-3.0.html> ;
     lv2:project <https://github.com/maarthome/Ensoniq-ASR-10-Emulator> ;
+    # A host caches what it parsed from this file. Without a version it has no way to tell
+    # that the plug-in has changed, so it can go on serving an old port list while loading
+    # the new binary and GUI - which is how a button ends up firing its neighbour's code.
+    # Both even: a release rather than a development build. Bump microVersion whenever the
+    # ports or the properties change.
+    lv2:minorVersion 2 ;
+    lv2:microVersion 2 ;
     lv2:requiredFeature urid:map ;
     lv2:optionalFeature lv2:hardRTCapable ;
     lv2:extensionData state:interface , work:interface ;
