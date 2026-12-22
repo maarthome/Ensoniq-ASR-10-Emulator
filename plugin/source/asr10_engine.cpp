@@ -67,7 +67,18 @@ void Asr10Engine::activate() {
 
 static bool copy_if_missing(const fs::path &src, const fs::path &dst) {
     std::error_code ec;
-    if (fs::exists(dst, ec)) return true;
+    if (fs::exists(dst, ec)) {
+        // The OS disk is written to, as a floppy is, so its size drifts from the one in the
+        // bundle and the two cannot be compared - but an empty file is never a disk image.
+        // One left behind by a copy that failed part way would otherwise be kept for ever:
+        // the machine would go on booting with no OS while the image it was copied from sat
+        // in the bundle, intact and never looked at again.
+        const auto n = fs::file_size(dst, ec);
+        if (!ec && n > 0) return true;
+        ec.clear();
+        fs::remove(dst, ec);
+        ec.clear();
+    }
     if (!fs::exists(src, ec)) return false;
     fs::create_directories(dst.parent_path(), ec);
     return fs::copy_file(src, dst, ec);
@@ -122,7 +133,12 @@ bool Asr10Engine::boot(const std::string &resources, const std::string &user) {
     os_disk = os.empty() ? std::string() : os.u8string();
     boot_scsi_ = st.boot_scsi;
     floppy = (os.empty() || st.boot_scsi) ? std::string() : os.u8string();   // boot = scsi: no floppy at start
-    if (!floppy.empty() && !m->fdc.load(floppy)) floppy.clear();
+    if (!floppy.empty() && !m->fdc.load(floppy)) {
+        // Not empty, but the drive would not take it: say which file, so it is clear the
+        // problem is that image and not a missing one.
+        set_status("The OS disk could not be read: " + floppy);
+        floppy.clear();
+    }
     m->analog[Asr10::AN_VOLUME] = 980;
     apply_settings(*m, true);              // the stand-alone program's settings (asr10.cfg)
     m->reset();
