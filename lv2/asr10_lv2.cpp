@@ -50,6 +50,8 @@
 #include "ports.inc"
 #include "asr10_ui_iface.h"
 #include "asr10_menu.h"
+#include <filesystem>
+#include <fstream>
 #include <atomic>
 
 struct Urids {
@@ -173,8 +175,8 @@ static bool send_str(Asr10Lv2 *self, LV2_URID prop, const std::string &v) {
 // and they take the engine's lock.
 
 enum MenuOp { OP_LIST_FLOPPY = 1, OP_LIST_DRIVES, OP_SLOTS, OP_STATE_SAVE, OP_STATE_LOAD,
-              OP_SAVE_DISK };
-struct MenuJob { int op; int slot; };
+              OP_SAVE_DISK, OP_NEW_DRIVE };
+struct MenuJob { int op; int slot; int mb; char path[512]; };
 
 // A listing has to fit the notify port's buffer with room to spare, so it is capped rather
 // than risking a half written atom. The page is told when that happened.
@@ -254,6 +256,35 @@ static LV2_Worker_Status work(LV2_Handle instance, LV2_Worker_Respond_Function,
             publish(self, Asr10Lv2::S_FLOPPY | Asr10Lv2::S_SCSI_BUS);
             break;
         }
+        case OP_NEW_DRIVE: {
+            // A blank drive image, made the way a drive image is: a file of the asked-for
+            // size with nothing in it. It is created sparse, so a 500 MB drive costs
+            // nothing on the card until the machine writes to it.
+            const std::string path = job.path;
+            std::error_code ec;
+            if (path.empty() || job.mb <= 0) { set_status(self, "No name or size for the new drive"); break; }
+            if (std::filesystem::exists(std::filesystem::u8path(path), ec)) {
+                set_status(self, "There is already a file called " +
+                                 std::filesystem::u8path(path).filename().u8string());
+                break;
+            }
+            {
+                std::ofstream o(path, std::ios::binary | std::ios::trunc);
+                if (!o) { set_status(self, "Cannot write to the drive folder"); break; }
+                o.seekp((std::streamoff)job.mb * 1024 * 1024 - 1);
+                o.put('\0');
+                if (!o) { set_status(self, "The drive image could not be written"); break; }
+            }
+            // known to be a blank hard disk: nothing in it for the guess to read
+            self->engine.mount_scsi(job.slot, path, 0);
+            self->scsi_bus_text = scsi_bus_text(self);
+            set_status(self, "Made " + std::filesystem::u8path(path).filename().u8string() +
+                             " (" + std::to_string(job.mb) + " MB) on ID " + std::to_string(job.slot));
+            self->drive_list = asr10_menu::list_drives(self->drive_dir);
+            cap_list(self->drive_list);
+            publish(self, Asr10Lv2::S_SCSI_BUS | Asr10Lv2::S_DRIVE_LIST);
+            break;
+        }
         case OP_SAVE_DISK:
             self->engine.save_floppy();
             set_status(self, "Disk saved");
@@ -263,9 +294,11 @@ static LV2_Worker_Status work(LV2_Handle instance, LV2_Worker_Respond_Function,
     return LV2_WORKER_SUCCESS;
 }
 
-static void schedule(Asr10Lv2 *self, int op, int slot = 0) {
+static void schedule(Asr10Lv2 *self, int op, int slot = 0, int mb = 0, const char *path = nullptr) {
     if (!self->schedule) return;
-    const MenuJob job{ op, slot };
+    MenuJob job{};
+    job.op = op; job.slot = slot; job.mb = mb;
+    if (path) { strncpy(job.path, path, sizeof job.path - 1); job.path[sizeof job.path - 1] = 0; }
     self->schedule->schedule_work(self->schedule->handle, sizeof job, &job);
 }
 
@@ -435,7 +468,7 @@ static void run(LV2_Handle instance, uint32_t n_samples) {
                                 const char *tab = strchr(str, '\t');
                                 const int bus = atoi(str);
                                 if (bus >= 0 && bus < 8) {
-                                    if (tab && tab[1]) self->engine.mount_scsi(bus, tab + 1, 0);
+                                    if (tab && tab[1]) self->engine.mount_scsi(bus, tab + 1, -1);
                                     else               self->engine.unmount_scsi(bus);
                                     self->scsi_bus_text = scsi_bus_text(self);
                                     publish(self, Asr10Lv2::S_SCSI_BUS);
@@ -483,11 +516,17 @@ static void run(LV2_Handle instance, uint32_t n_samples) {
                                     const char *a = cmd + 6, *tab = strchr(a, '\t');
                                     const int bus = atoi(a);
                                     if (bus >= 0 && bus < 8) {
-                                        if (tab && tab[1]) self->engine.mount_scsi(bus, tab + 1, 0);
+                                        if (tab && tab[1]) self->engine.mount_scsi(bus, tab + 1, -1);
                                         else               self->engine.unmount_scsi(bus);
                                         self->scsi_bus_text = scsi_bus_text(self);
                                         publish(self, Asr10Lv2::S_SCSI_BUS);
                                     }
+                                } else if (!strncmp(cmd, "newdrive:", 9)) {
+                                    const char *a = cmd + 9;
+                                    const char *c2 = strchr(a, ':');
+                                    const char *tab = strchr(a, '\t');
+                                    if (c2 && tab)
+                                        schedule(self, OP_NEW_DRIVE, atoi(c2 + 1), atoi(a), tab + 1);
                                 } else if (!strncmp(cmd, "insert:", 7)) {
                                     self->floppy_path = cmd + 7;
                                     if (!self->floppy_path.empty()) self->engine.insert_disk(self->floppy_path);

@@ -126,6 +126,21 @@ ok('clicking a spare mounts it on the first free ID',
    calls.some(c => c[1] === 'command' && /^mount:1\t\/srv\/disks\/SPARE\.img\|/.test(c[2])),
    JSON.stringify(calls));
 
+// ---- making a new drive image
+ev({ type: 'change', uri: 'x#driveDir', value: '/srv/disks' });
+clickTitle('SCSI'); clickItem('New Drive Image');
+const nd = icon.find('.asr10-dialog');
+ok('the new drive dialog offers a name, a size and an ID',
+   nd.find('input').length === 1 && nd.find('select').length === 2, nd.find('select').length);
+ok('ID 3 is not offered (it is the machine itself)',
+   nd.find('select').eq(1).find('option').filter((i,e)=>$(e).attr('value')==='3').length === 0);
+calls.length = 0;
+nd.find('button').trigger('mousedown');
+const made = calls.find(c => c[1] === 'command' && c[2].indexOf('newdrive:') === 0);
+ok('Create asks for the image with its ID, size and full path',
+   !!made && /^newdrive:\d+:100\t\/srv\/disks\/NEWDRIVE\.img\|/.test(made[2]),
+   made ? made[2] : JSON.stringify(calls));
+
 // ---- View: colour and screen
 clickTitle('View');
 const colour = icon.find('.asr10-menus .asr10-item').filter((i, e) => $(e).text().indexOf('Colour') === 0);

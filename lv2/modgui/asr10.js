@@ -172,7 +172,9 @@ function (event, funcs) {
         { title: 'SCSI', items: [
           { label: 'SCSI Drives...',   act: function () { m.dialog = 'scsi'; cmd(f, 'rescanDrives'); } },
           { label: 'Choose Folder...', act: function () { m.dialog = 'driveDir'; } },
-          { label: 'Choose Drive Library...', act: function () { m.dialog = 'driveDir'; } } ] },
+          { label: 'Choose Drive Library...', act: function () { m.dialog = 'driveDir'; } },
+          { sep: true },
+          { label: 'New Drive Image...', act: function () { m.dialog = 'newdrive'; } } ] },
         { title: 'States', items: [
           { label: 'Save State', sub: save },
           { label: 'Load State', sub: load },
@@ -342,6 +344,39 @@ function (event, funcs) {
         m.dialog = kind === 'floppyDir' ? 'floppy' : 'scsi';
         render();
       }).appendTo(foot);
+      return box;
+    }
+
+    if (kind === 'newdrive') {
+      var sizes = [20, 44, 100, 250, 540, 1024, 2048];
+      body.append($('<div class="asr10-empty"></div>').text(
+        'A blank drive image is made in ' + (m.dirs.drive || 'the SCSI folder') +
+        ' and mounted. It is sparse, so it costs nothing until the machine writes to it.'));
+      var nf = $('<div class="asr10-foot"></div>').appendTo(box);
+      var nameIn = $('<input type="text">').val('NEWDRIVE.img').appendTo(nf);
+      var sizeIn = $('<select></select>').appendTo(nf);
+      sizes.forEach(function (mb) {
+        sizeIn.append($('<option></option>').attr('value', mb)
+          .text(mb >= 1024 ? (mb / 1024) + ' GB' : mb + ' MB'));
+      });
+      sizeIn.val(100);
+      var idIn = $('<select></select>').appendTo(nf);
+      for (var q = 0; q < 8; q++) {
+        if (q === 3) continue;              // ID 3 is the machine itself
+        idIn.append($('<option></option>').attr('value', q)
+          .text('ID ' + q + (m.bus[q] ? ' - in use' : ' - free')));
+      }
+      for (var r = 0; r < 8; r++) if (r !== 3 && !m.bus[r]) { idIn.val(r); break; }
+      $('<button>Create</button>').on('mousedown', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        var nm = (nameIn.val() || '').trim();
+        if (!nm) return;
+        if (!/\.[A-Za-z0-9]+$/.test(nm)) nm += '.img';
+        var dir = (m.dirs.drive || '').replace(/\/+$/, '');
+        MENU.cmd(f, 'newdrive:' + idIn.val() + ':' + sizeIn.val() + '\t' + dir + '/' + nm);
+        m.status = 'Making ' + nm + '...';
+        close();
+      }).appendTo(nf);
       return box;
     }
 
