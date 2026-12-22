@@ -31,7 +31,7 @@ DO_DEV=1 DO_PISTOMP=1 DO_ZYNTHIAN=1 DO_PIPEDAL=1
 PICKED=0
 WANT_LV2=1 WANT_APP=0 WANT_VST3=0    # the default is the LV2 alone, as in the build script
 FPICKED=0
-DO_REMOVE=0 WITH_ROMS=1   # the ROMs travel with the bundle unless --no-roms
+DO_REMOVE=0 WITH_ROMS=0   # the ROMs stay here unless --with-roms is given
 APPDIR="$APPDIR_DEFAULT"
 
 usage() {
@@ -53,8 +53,10 @@ deploy-Ensoniq-ASR-10-Emulator.sh - install the built ASR-10 emulator
   --standalone     The program and the menu entry (development Pi 5 only).
   --vst3           The VST3 plug-in (development Pi 5 only).
   --all            All three.
-  --no-roms        Do not copy roms/ anywhere. By default the ROMs and OS disk in this
-                   checkout's roms/ go to each device, where the plug-in looks for them.
+  --with-roms      Also copy this checkout's roms/ to each device. Off by default: the
+                   ROMs rarely change and they make every deploy slower, and a device
+                   that already has them keeps them.
+  --no-roms        The default, kept so older commands still work.
                    ROMs already on a device are kept either way: a redeploy never
                    deletes them, so you only have to put them there once.
   --prefix DIR     Where the program folder goes (default $APPDIR_DEFAULT).
@@ -76,7 +78,7 @@ Where things go
 The ROMs
   Put asr_lo.bin, asr_hi.bin and an OS disk image (.img/.hfe/.eda/.ede) in this
   checkout's roms/ - that folder is git-ignored, so they stay yours. They are then
-  copied, unless you pass --no-roms, to where each device looks for them:
+  copied, when you pass --with-roms, to where each device looks for them:
 
   Each device keeps its own LV2 path, and in every one the bundle carries all three
   data folders - roms, scsi and floppies - so everything is in one directory:
@@ -114,7 +116,7 @@ while [ $# -gt 0 ]; do
             echo "There is no CLAP in this repository: nothing to deploy for --clap." >&2
             exit 2 ;;
         --no-roms) WITH_ROMS=0 ;;
-        --with-roms) WITH_ROMS=1 ;;   # kept: it is the default now
+        --with-roms) WITH_ROMS=1 ;;
         --prefix) shift; APPDIR=${1:?--prefix needs a directory} ;;
         --remove) DO_REMOVE=1 ;;
         -\?|-h|--help) usage; exit 0 ;;
@@ -133,7 +135,9 @@ rom_files() {
          \( -iname "*.bin" -o -iname "*.img" -o -iname "*.hfe" -o -iname "*.eda" -o -iname "*.ede" \) 2>/dev/null
 }
 N_ROMS=$(rom_files | wc -l)
-if [ "$WITH_ROMS" = 1 ] && [ "$N_ROMS" -gt 0 ]; then
+if [ "$WITH_ROMS" != 1 ]; then
+    [ "$N_ROMS" -gt 0 ] && echo "ROMs: not sent (--with-roms to send them); each device keeps its own"
+elif [ "$N_ROMS" -gt 0 ]; then
     echo "ROMs: $N_ROMS file(s) in $ROOT/roms"
     # the emulator takes any of three forms (Asr10::load_rom_dir in src/asr10.cpp)
     if   [ -f "$ROOT/roms/asr_lo.bin" ] && [ -f "$ROOT/roms/asr_hi.bin" ]; then
@@ -228,33 +232,34 @@ deploy_lv2() {
         # tmpfs and the bundle no longer fits in it (the X11 GUI alone is ~3 MB), which
         # showed up as every single scp write failing. A home directory is on the card.
         local ST=".asr10-deploy"
-        if ! ssh "$host" "rm -rf ~/$ST && mkdir -p ~/$ST" 2>/dev/null; then
+        # Staging is kept between deploys on purpose: it is what rsync compares against,
+        # so only the files that actually changed cross the network next time. Wiping it
+        # would make every deploy a full send again.
+        if ! ssh "$host" "mkdir -p ~/$ST" 2>/dev/null; then
             echo "  $label: could not prepare ~/$ST" >&2; SKIPPED+=("$label: copy failed")
             rm -rf "$(dirname "$src")"; return
         fi
-        # carry over the data folders already on the device
-        ssh "$host" "for d in roms scsi floppies; do
-                         if [ -d '$dir/asr10.lv2/'\$d ]; then
-                             mkdir -p ~/$ST/keep
-                             cp -R '$dir/asr10.lv2/'\$d ~/$ST/keep/\$d 2>/dev/null || true
-                         fi
-                     done" 2>/dev/null
-        if ! scp -q -r "$src" "$host:$ST/asr10.lv2"; then
+        # The ROMs and every disk image are inside the bundle, so a plain copy sends all of
+        # them on every deploy - tens of megabytes for a change of a few hundred kilobytes.
+        # rsync sends only what differs; scp is the fallback when the device has no rsync.
+        if command -v rsync >/dev/null 2>&1 && ssh "$host" "command -v rsync >/dev/null 2>&1"; then
+            if ! rsync -a --delete-after "$src/" "$host:$ST/asr10.lv2/" 2>/dev/null; then
+                echo "  $label: copy failed (rsync)" >&2
+                SKIPPED+=("$label: copy failed")
+                ssh "$host" "rm -rf ~/$ST" 2>/dev/null
+                rm -rf "$(dirname "$src")"; return
+            fi
+        elif ssh "$host" "rm -rf ~/$ST/asr10.lv2" 2>/dev/null &&
+             ! scp -q -r "$src" "$host:$ST/asr10.lv2"; then
             echo "  $label: copy failed (is the device out of space? df -h on it)" >&2
             SKIPPED+=("$label: copy failed")
-            ssh "$host" "rm -rf ~/$ST" 2>/dev/null
             rm -rf "$(dirname "$src")"; return
         fi
-        if ssh "$host" "for d in roms scsi floppies; do
-                            if [ -d ~/$ST/keep/\$d ]; then
-                                mkdir -p ~/$ST/asr10.lv2/\$d
-                                cp -n ~/$ST/keep/\$d/* ~/$ST/asr10.lv2/\$d/ 2>/dev/null || true
-                            fi
-                        done
+        if ssh "$host" "
                         # Refuse to go on unless the staged bundle is complete. What is
                         # already installed is working; a half copy is worse than no update.
                         for f in manifest.ttl asr10.ttl asr10_lv2.so; do
-                            [ -s ~/$ST/asr10.lv2/\$f ] || { echo "staged bundle has no \$f" >&2; exit 1; }
+                            [ -s ~/$ST/asr10.lv2/\$f ] || { echo 'staged bundle has no '\$f >&2; exit 1; }
                         done
                         ${SUDO}mkdir -p '$dir' &&
                         # Build the new bundle beside the old one and swap it in with a
@@ -263,15 +268,23 @@ deploy_lv2() {
                         # working bundle untouched instead of deleting it.
                         ${SUDO}rm -rf '$dir/asr10.lv2.new' '$dir/asr10.lv2.old' &&
                         ${SUDO}cp -R ~/$ST/asr10.lv2 '$dir/asr10.lv2.new' &&
+                        # The images already on the device come across as hard links: the
+                        # bundle and its replacement are on one filesystem, so this costs
+                        # no space and no copying, and the originals stay where they are
+                        # until the swap has succeeded. Anything the deploy brought wins.
+                        for d in roms scsi floppies; do
+                            [ -d '$dir/asr10.lv2/'\$d ] || continue
+                            ${SUDO}mkdir -p '$dir/asr10.lv2.new/'\$d
+                            ${SUDO}cp -aln '$dir/asr10.lv2/'\$d/. '$dir/asr10.lv2.new/'\$d/ 2>/dev/null ||
+                            ${SUDO}cp -an  '$dir/asr10.lv2/'\$d/. '$dir/asr10.lv2.new/'\$d/ 2>/dev/null || true
+                        done &&
                         { [ -d '$dir/asr10.lv2' ] && ${SUDO}mv '$dir/asr10.lv2' '$dir/asr10.lv2.old' || true; } &&
                         ${SUDO}mv '$dir/asr10.lv2.new' '$dir/asr10.lv2' &&
-                        ${SUDO}rm -rf '$dir/asr10.lv2.old' &&
-                        rm -rf ~/$ST" 2>/dev/null; then
+                        ${SUDO}rm -rf '$dir/asr10.lv2.old'" 2>/dev/null; then
             nr=$(ssh "$host" "ls '$dir/asr10.lv2/roms' 2>/dev/null | wc -l" 2>/dev/null)
             echo "  $label: $host:$dir/asr10.lv2$([ "${nr:-0}" -gt 0 ] && echo " (+${nr} rom file(s))")"
         else
             echo "  $label: could not put it in $dir (permissions, or out of space)" >&2
-            ssh "$host" "rm -rf ~/$ST" 2>/dev/null
             SKIPPED+=("$label: install failed")
         fi
     fi
