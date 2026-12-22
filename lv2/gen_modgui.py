@@ -29,8 +29,8 @@ def pct(v, total): return round(100.0 * v / total, 4)
 code2sym = {code: sym for sym, _, code in BUTTONS}
 
 html = ['<div class="mod-pedal mod-asr10" mod-instance-id="{{{instanceID}}}">',
+        '  <div mod-role="drag-handle" class="mod-drag-handle" title="Drag to move"></div>',
         '  <div class="asr10-menubar">',
-        '    <div mod-role="drag-handle" class="mod-drag-handle" title="Drag to move"></div>',
         '    <div class="asr10-titles"></div>',
         '    <div class="asr10-status"></div>',
         '  </div>',
@@ -144,12 +144,18 @@ PANEL_B64 = base64.b64encode(_data).decode()
 print(f"faceplate embedded: {len(_data)} bytes -> {len(PANEL_B64)} base64")
 
 css = f""".mod-asr10 {{ position: relative; width: {IW}px; height: {IH + BAR}px; }}
-/* The handle fills the menu bar but sits under the titles, so dragging starts anywhere on
-   the bar except on a menu. Without an element carrying mod-role=drag-handle modgui.js
-   never makes the pedal draggable at all. */
+/* The handle covers the whole pedal but lies under everything that can be clicked, so a
+   press on a button, a menu or a jack reaches that and a press anywhere else - bare
+   faceplate, the empty part of the menu bar - starts a drag. jQuery UI decides by what
+   the press landed on, so the stacking order is what separates the two. Without an
+   element carrying mod-role=drag-handle modgui.js never makes the pedal draggable. */
 .mod-asr10 .mod-drag-handle {{
     position: absolute; inset: 0; cursor: move; z-index: 1;
 }}
+/* the bar is drawn above the handle but lets presses through to it; its titles take
+   their own presses back */
+.mod-asr10 .asr10-menubar {{ pointer-events: none; }}
+.mod-asr10 .asr10-title {{ pointer-events: auto; }}
 /* Jacks down the two side bezels, clear of the panel's own controls. */
 .mod-asr10 .mod-pedal-input,
 .mod-asr10 .mod-pedal-output {{
@@ -222,7 +228,8 @@ css = f""".mod-asr10 {{ position: relative; width: {IW}px; height: {IH + BAR}px;
 .mod-asr10 .asr10-empty {{ padding: 14px 12px; color: #8d9298; }}
 
 .mod-asr10 .asr10-face {{
-    position: absolute; left: 0; right: 0; bottom: 0; top: {BAR}px;
+    position: absolute; left: 0; right: 0; bottom: 0; top: {BAR}px; z-index: 0;
+    pointer-events: none;
     background-repeat: no-repeat;
     background-position: center;
     background-size: 100% 100%;
@@ -230,7 +237,7 @@ css = f""".mod-asr10 {{ position: relative; width: {IW}px; height: {IH + BAR}px;
 }}
 .mod-asr10 .asr10-vfd {{ position: absolute; pointer-events: none; }}
 .mod-asr10 .asr10-btn {{
-    position: absolute; cursor: pointer; border-radius: 2px;
+    position: absolute; cursor: pointer; border-radius: 2px; z-index: 2; pointer-events: auto;
     background: rgba(255,255,255,0); transition: background .06s linear;
 }}
 .mod-asr10 .asr10-btn:hover  {{ background: rgba(255,255,255,0.10); }}
@@ -247,7 +254,7 @@ css = f""".mod-asr10 {{ position: relative; width: {IW}px; height: {IH + BAR}px;
     background: #ffc020; box-shadow: 0 0 6px 1px rgba(255,192,32,0.75);
 }}
 .mod-asr10 .asr10-btn.held   {{ background: rgba(0,0,0,0.45); box-shadow: inset 0 1px 2px rgba(0,0,0,.6); }}
-.mod-asr10 .asr10-slider {{ position: absolute; cursor: ns-resize; }}
+.mod-asr10 .asr10-slider {{ position: absolute; cursor: ns-resize; z-index: 2; pointer-events: auto; }}
 .mod-asr10 .asr10-slider .asr10-cap {{
     position: absolute; left: -9px; width: 26px; height: 11px; border-radius: 2px;
     background: linear-gradient(#6f7177, #3b3d42); border: 1px solid #85878d; pointer-events: none;

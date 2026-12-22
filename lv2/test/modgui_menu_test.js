@@ -57,6 +57,23 @@ ok('seven menus, in the X11 order',
 ok('asks the plug-in for its state on open',
    calls.some(c => c[0] === 'get'), JSON.stringify(calls));
 ok('the pedal still has a drag handle', icon.find('[mod-role=drag-handle]').length === 1);
+ok('the handle covers the pedal, not just the menu bar',
+   icon.children('[mod-role=drag-handle]').length === 1 &&
+   icon.find('.asr10-menubar [mod-role=drag-handle]').length === 0);
+{
+  // jsdom applies no stylesheet, so the stacking rules are checked in the css itself:
+  // a press must reach a button or a menu title, and anything else must reach the handle
+  const css = require('fs').readFileSync(LV2 + 'asr10.css', 'utf8');
+  const rule = (sel, prop) => {
+    const m = css.match(new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\{[^}]*\\}'));
+    return m && m[0].includes(prop);
+  };
+  ok('the handle spans the whole pedal', rule('.mod-asr10 .mod-drag-handle', 'inset: 0'));
+  ok('the faceplate does not swallow presses', rule('.mod-asr10 .asr10-face', 'pointer-events: none'));
+  ok('buttons take their own presses back', rule('.mod-asr10 .asr10-btn', 'pointer-events: auto'));
+  ok('the menu bar lets presses through', rule('.mod-asr10 .asr10-menubar', 'pointer-events: none'));
+  ok('menu titles take theirs back', rule('.mod-asr10 .asr10-title', 'pointer-events: auto'));
+}
 ok('the pedal has its audio jacks',
    icon.find('[mod-role=input-audio-port]').length > 0 && icon.find('[mod-role=output-audio-port]').length > 0);
 
