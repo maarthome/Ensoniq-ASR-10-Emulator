@@ -154,6 +154,11 @@ function (event, funcs) {
         { title: 'Settings', items: [
           { label: "Audio device and buffer: the host's", disabled: true },
           { sep: true },
+          // Off by default: it runs the machine ahead inside the audio callback, which
+          // overruns the block and xruns a shared graph. On, a disk load is far quicker.
+          { label: 'Fast disk access (can cause xruns)', check: !!m.fastDisk,
+            act: function () { f.set_port_value('fast_disk', m.fastDisk ? 0 : 1); } },
+          { sep: true },
           { label: 'Reload settings from the app',
             act: function () { cmd(f, 'reloadSettings'); } } ] },
         { title: 'OEX', items: [
@@ -406,6 +411,7 @@ function (event, funcs) {
   }
 
   function apply(st, sym, value) {
+    if (sym === 'fast_disk') { st.menu.fastDisk = value > 0.5; render(); return false; }
     var m = /^disp(\d\d)$/.exec(sym);
     if (m) { st.chars[parseInt(m[1], 10) - 1] = value; return true; }
     m = /^annun(\d)$/.exec(sym);
