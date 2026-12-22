@@ -21,7 +21,7 @@ const $ = (typeof jq === 'function' && !jq.fn) ? jq(window) : jq;
 global.$ = $;
 
 const src = fs.readFileSync(LV2 + 'asr10.js', 'utf8');
-const plugin = eval('(' + src + ')');
+const plugin = new Function('return (' + src + ')')();
 
 const calls = [];
 const funcs = {

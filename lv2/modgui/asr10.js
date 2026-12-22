@@ -194,6 +194,7 @@ function (event, funcs) {
     event.icon.data('asr10', st);
   }
   var canvas = event.icon.find('.asr10-vfd')[0];
+  var icon = event.icon;
   var m = st.menu;
   st.funcs = funcs;
 
@@ -240,7 +241,7 @@ function (event, funcs) {
   }
 
   function render() {
-    var icon = event.icon, f = st.funcs;
+    var f = st.funcs;
     var menus = MENU.build(m, f);
 
     var titles = icon.find('.asr10-titles').empty();
