@@ -7,17 +7,34 @@ GUI is the actual panel with hot spots on it, not a redrawn one.
 
     python3 lv2/gen_modgui.py
 """
-import json, pathlib
+import json, pathlib, re
 from gen_ports import BUTTONS          # symbol <-> panel code, the one table
 
 HERE = pathlib.Path(__file__).parent
 G = json.loads((HERE / "modgui" / "panel.json").read_text())
 IW, IH = G["image"]["w"], G["image"]["h"]
 
+PLUGIN_URI = "https://github.com/maarthome/Ensoniq-ASR-10-Emulator#asr10"
+BAR = 26          # height of the drawn menu bar, as in the X11 GUI
+
+# The View > Colour list comes from src/display_colours.h so the two GUIs offer the same
+# choices in the same order, rather than a copy that drifts.
+_ch = (HERE.parent / "src" / "display_colours.h").read_text()
+COLOURS = [{"key": k, "name": n, "vfd": "#%06x" % int(v, 16), "accent": "#%06x" % int(a, 16)}
+           for k, n, v, a in re.findall(
+               r'\{\s*"([a-z]+)",\s*"([^"]+)",\s*0x([0-9a-fA-F]{6}),\s*0x([0-9a-fA-F]{6})\s*\}', _ch)]
+assert COLOURS, "no colours parsed from display_colours.h"
+
 def pct(v, total): return round(100.0 * v / total, 4)
 code2sym = {code: sym for sym, _, code in BUTTONS}
 
 html = ['<div class="mod-pedal mod-asr10" mod-instance-id="{{{instanceID}}}">',
+        '  <div class="asr10-menubar">',
+        '    <div mod-role="drag-handle" class="mod-drag-handle" title="Drag to move"></div>',
+        '    <div class="asr10-titles"></div>',
+        '    <div class="asr10-status"></div>',
+        '  </div>',
+        '  <div class="asr10-menus"></div>',
         '  <div class="asr10-face">']
 
 # ---- display: a canvas over the glass, drawn from the output ports
@@ -51,7 +68,6 @@ html += ['  </div>']
 # elements below there is nothing to wire the plug-in to, so no audio can reach it however
 # the ports are declared. MOD fills these three sections from the plug-in's own port list.
 html += [
-    '  <div mod-role="drag-handle" class="mod-drag-handle" title="Drag to move"></div>',
     '  <div class="mod-pedal-input">',
     '    {{#effect.ports.audio.input}}',
     '    <div class="mod-input mod-input-disconnected" title="{{name}}" '
@@ -99,23 +115,84 @@ except Exception:
 PANEL_B64 = base64.b64encode(_data).decode()
 print(f"faceplate embedded: {len(_data)} bytes -> {len(PANEL_B64)} base64")
 
-css = f""".mod-asr10 {{ position: relative; width: {IW}px; height: {IH}px; }}
-/* The drag handle is a strip along the top bezel: the topmost control sits at y=52,
-   so 44px cannot swallow a button press. Without it the pedal is not draggable. */
+css = f""".mod-asr10 {{ position: relative; width: {IW}px; height: {IH + BAR}px; }}
+/* The handle fills the menu bar but sits under the titles, so dragging starts anywhere on
+   the bar except on a menu. Without an element carrying mod-role=drag-handle modgui.js
+   never makes the pedal draggable at all. */
 .mod-asr10 .mod-drag-handle {{
-    position: absolute; left: 0; top: 0; width: 100%; height: 44px;
-    cursor: move; z-index: 5;
+    position: absolute; inset: 0; cursor: move; z-index: 1;
 }}
 /* Jacks down the two side bezels, clear of the panel's own controls. */
 .mod-asr10 .mod-pedal-input,
-.mod-asr10 .mod-pedal-output {{ position: absolute; top: 96px; z-index: 6; }}
+.mod-asr10 .mod-pedal-output {{ position: absolute; top: {96 + BAR}px; z-index: 6; }}
 .mod-asr10 .mod-pedal-input  {{ left: 0; }}
 .mod-asr10 .mod-pedal-output {{ right: 0; }}
 .mod-asr10 .mod-input,
 .mod-asr10 .mod-output {{ display: block; margin: 3px 0; }}
 
+/* ---- the menu bar: File View Settings OEX Floppy SCSI States, as the X11 GUI draws it */
+.mod-asr10 .asr10-menubar {{
+    position: absolute; left: 0; top: 0; width: 100%; height: {BAR}px;
+    background: linear-gradient(#303338, #212429); border-bottom: 1px solid #14161a;
+    font: 12px/{BAR}px "DejaVu Sans", "Liberation Sans", Arial, sans-serif;
+    color: #d6d9dd; user-select: none; overflow: hidden; z-index: 20;
+}}
+.mod-asr10 .asr10-titles {{ position: absolute; left: 6px; top: 0; white-space: nowrap; z-index: 2; }}
+.mod-asr10 .asr10-title {{
+    display: inline-block; padding: 0 10px; height: {BAR}px; cursor: default;
+}}
+.mod-asr10 .asr10-title:hover, .mod-asr10 .asr10-title.open {{ background: #3f8fd0; color: #fff; }}
+.mod-asr10 .asr10-status {{
+    position: absolute; right: 10px; top: 0; max-width: 46%; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; color: #93d2f5; z-index: 2; pointer-events: none;
+}}
+/* the pull-downs live outside the bar so they are not clipped by its overflow */
+.mod-asr10 .asr10-menus {{ position: absolute; left: 0; top: 0; width: 100%; height: 0; z-index: 30; }}
+.mod-asr10 .asr10-menu {{
+    position: absolute; top: {BAR}px; min-width: 150px; padding: 4px 0;
+    background: #272a2f; border: 1px solid #14161a; box-shadow: 0 6px 18px rgba(0,0,0,.55);
+    font: 12px/20px "DejaVu Sans", "Liberation Sans", Arial, sans-serif; color: #d6d9dd;
+}}
+.mod-asr10 .asr10-item {{ position: relative; padding: 2px 26px 2px 24px; cursor: default; white-space: nowrap; }}
+.mod-asr10 .asr10-item:hover {{ background: #3f8fd0; color: #fff; }}
+.mod-asr10 .asr10-item.disabled {{ color: #7c8085; }}
+.mod-asr10 .asr10-item.disabled:hover {{ background: none; color: #7c8085; }}
+.mod-asr10 .asr10-sep {{ height: 1px; margin: 4px 8px; background: #3a3e44; }}
+.mod-asr10 .asr10-check {{ position: absolute; left: 8px; }}
+.mod-asr10 .asr10-arrow {{ position: absolute; right: 8px; }}
+.mod-asr10 .asr10-sub {{ position: absolute; left: 100%; top: -5px; }}
+
+/* ---- the disk library and the SCSI page, the two drawn pages the X11 GUI has */
+.mod-asr10 .asr10-dialog {{
+    position: absolute; left: 50%; top: {BAR + 24}px; width: 760px; max-height: {IH - 60}px;
+    transform: translateX(-50%); display: flex; flex-direction: column;
+    background: #232629; border: 1px solid #0e1013; box-shadow: 0 10px 34px rgba(0,0,0,.6);
+    font: 12px/18px "DejaVu Sans", "Liberation Sans", Arial, sans-serif; color: #d6d9dd; z-index: 40;
+}}
+.mod-asr10 .asr10-dialog h2 {{
+    margin: 0; padding: 7px 10px; font-size: 13px; font-weight: normal;
+    background: linear-gradient(#303338, #262a2e); border-bottom: 1px solid #14161a;
+}}
+.mod-asr10 .asr10-dialog .asr10-close {{ float: right; cursor: pointer; padding: 0 4px; }}
+.mod-asr10 .asr10-dialog .asr10-close:hover {{ color: #fff; }}
+.mod-asr10 .asr10-body {{ overflow: auto; padding: 6px 0; }}
+.mod-asr10 .asr10-row {{ padding: 3px 10px; cursor: pointer; display: flex; gap: 10px; }}
+.mod-asr10 .asr10-row:hover {{ background: #3f8fd0; color: #fff; }}
+.mod-asr10 .asr10-row .asr10-sz {{ margin-left: auto; color: #8d9298; }}
+.mod-asr10 .asr10-row:hover .asr10-sz {{ color: #e6f2fb; }}
+.mod-asr10 .asr10-foot {{ padding: 6px 10px; border-top: 1px solid #14161a; display: flex; gap: 8px; }}
+.mod-asr10 .asr10-foot input {{
+    flex: 1; background: #1a1c1f; border: 1px solid #3a3e44; color: #d6d9dd; padding: 3px 6px;
+}}
+.mod-asr10 .asr10-foot button {{
+    background: #3a3e44; border: 1px solid #14161a; color: #d6d9dd; padding: 3px 10px; cursor: pointer;
+}}
+.mod-asr10 .asr10-foot button:hover {{ background: #3f8fd0; color: #fff; }}
+.mod-asr10 .asr10-id {{ width: 44px; color: #93d2f5; }}
+.mod-asr10 .asr10-empty {{ padding: 14px 12px; color: #8d9298; }}
+
 .mod-asr10 .asr10-face {{
-    position: absolute; inset: 0;
+    position: absolute; left: 0; right: 0; bottom: 0; top: {BAR}px;
     background-repeat: no-repeat;
     background-position: center;
     background-size: 100% 100%;
@@ -163,7 +240,7 @@ js = """// Generated by lv2/gen_modgui.py - do not edit by hand.
 // the X11 one. The characters arrive on the disp01..disp22 output ports, the annunciators
 // packed two bits per legend on annun1..annun4.
 
-function (event) {
+function (event, funcs) {
   // MOD reads this file as a single function expression, so everything has to live
   // inside it: a top-level statement before the function makes the whole file fail to
   // evaluate, and then none of this runs at all. The drawing module is built once and
@@ -176,6 +253,8 @@ function (event) {
   var GW = 13.4, GH = 21.5, SLANT = 0.11, T = 1.8;
   var L = T / 2, R = GW - T / 2, TT = T / 2, B = GH - T / 2, M = GH / 2, C = GW / 2;
   var LIT = '#39c6f0', GHOST = 'rgba(57,198,240,0.13)';
+  function lit(st)   { return (st && st.lit)   || LIT; }
+  function ghost(st) { return (st && st.ghost) || GHOST; }
 
   function shear(p) { return { x: p.x + (GH - p.y) * SLANT, y: p.y }; }
   // a bar with pointed ends, shortened by gap, exactly as vfd.cpp builds it
@@ -207,6 +286,7 @@ function (event) {
 
   function draw(canvas, st) {
     var ctx = canvas.getContext('2d');
+    if (!ctx) return;
     var s = canvas.width / GLASS_W;
     ctx.setTransform(s, 0, 0, s, 0, 0);
     ctx.clearRect(0, 0, GLASS_W, GLASS_H);
@@ -219,7 +299,7 @@ function (event) {
       var l = LEGENDS[i];
       var v = st.annun[l.g * 16 + l.i] | 0;
       var on = v === 1 || (v === 2 && st.blink);
-      ctx.fillStyle = on ? LIT : GHOST;
+      ctx.fillStyle = on ? lit(st) : ghost(st);
       ctx.font = 'bold ' + l.h + 'px "DejaVu Sans Condensed", "Arial Narrow", sans-serif';
       ctx.save();
       ctx.translate(X0 + l.x, LY + l.y);
@@ -234,7 +314,7 @@ function (event) {
       var mask = (code >= 0x20 && code < 0x60) ? CHARSET[code - 0x20] : 0;
       var ox = X0 + c * PITCH, oy = CY;
       for (var n = 0; n < 14; n++) {
-        ctx.fillStyle = (mask & (1 << n)) ? LIT : GHOST;
+        ctx.fillStyle = (mask & (1 << n)) ? lit(st) : ghost(st);
         poly(ctx, SEGS[n], ox, oy - GH + 2);
       }
     }
@@ -242,17 +322,291 @@ function (event) {
   return { draw: draw, GLASS_W: GLASS_W, GLASS_H: GLASS_H };
   })());
 
+
+  // ---------------------------------------------------------------- the menu bar
+  //
+  // The same seven menus the X11 GUI draws, with the same items in the same order
+  // (lv2/asr10_x11ui.cpp build_menus). What differs is how an item acts: the X11 GUI calls
+  // the plug-in directly and opens zenity for a file, neither of which a web page can do,
+  // so anything touching the device's disk goes over patch messages and the file dialogs
+  // are drawn here, filled from the listings the plug-in sends back.
+  var MENU = window.__asr10_menubar || (window.__asr10_menubar = (function () {
+    var URI = '%(uri)s';
+    var COLOURS = %(colours)s;
+    var seq = 0;
+
+    function esc(t) {
+      return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+    // Every command carries a counter because the host drops a patch:Set whose value equals
+    // the one it already holds - without it, the same menu item would only ever work once.
+    function cmd(f, text)       { f.patch_set(URI + '#command', 's', text + '|' + (++seq)); }
+    function prop(f, name, val) { f.patch_set(URI + '#' + name, 's', val); }
+
+    function size(n) {
+      n = parseInt(n, 10) || 0;
+      if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+      if (n >= 1024)    return Math.round(n / 1024) + ' kB';
+      return n + ' B';
+    }
+    function rows(text) {
+      var out = [];
+      String(text || '').split('\\n').forEach(function (line) {
+        if (!line) return;
+        var f = line.split('\\t');
+        if (f.length >= 2) out.push({ name: f[0], path: f[1], size: f[2] || 0 });
+      });
+      return out;
+    }
+
+    function build(m, f) {
+      var slots = m.slots || '00000000';
+      var colours = COLOURS.map(function (c, i) {
+        return { label: c.name, check: i === m.colour, act: function () { m.colour = i; } };
+      });
+      var save = [], load = [];
+      for (var i = 0; i < 8; i++) (function (i) {
+        var used = slots.charAt(i) === '1';
+        save.push({ label: 'Slot ' + (i + 1) + (used ? '  (in use)' : ''),
+                    act: function () { cmd(f, 'stateSave:' + i); } });
+        load.push({ label: 'Slot ' + (i + 1) + (used ? '' : '  (empty)'), disabled: !used,
+                    act: function () { cmd(f, 'stateLoad:' + i); } });
+      })(i);
+
+      return [
+        { title: 'File', items: [
+          { label: 'Open Disk...', act: function () { m.dialog = 'floppy'; } },
+          { label: 'Save Disk',    act: function () { cmd(f, 'saveDisk'); } },
+          { label: 'Eject Disk',   act: function () { f.set_port_value('eject', 1); } },
+          { sep: true },
+          { label: 'Reset',        act: function () { f.set_port_value('power_reset', 1); } } ] },
+        { title: 'View', items: [
+          { label: 'Screen: VFD', check: !m.lcd, act: function () { m.lcd = false; } },
+          { label: 'Screen: LCD', check: !!m.lcd, act: function () { m.lcd = true; } },
+          { sep: true },
+          { label: 'Colour', sub: colours } ] },
+        { title: 'Settings', items: [
+          { label: "Audio device and buffer: the host's", disabled: true },
+          { sep: true },
+          { label: 'Reload settings from the app',
+            act: function () { cmd(f, 'reloadSettings'); } } ] },
+        { title: 'OEX', items: [
+          { label: 'Output Expander', disabled: true },
+          { sep: true },
+          { label: "Aux 1-3 follow the host's", disabled: true },
+          { label: 'connections to the aux ports', disabled: true } ] },
+        { title: 'Floppy', items: [
+          { label: 'Disk Library...',  act: function () { m.dialog = 'floppy'; cmd(f, 'rescanFloppies'); } },
+          { label: 'Choose Folder...', act: function () { m.dialog = 'floppyDir'; } } ] },
+        { title: 'SCSI', items: [
+          { label: 'SCSI Drives...',   act: function () { m.dialog = 'scsi'; cmd(f, 'rescanDrives'); } },
+          { label: 'Choose Folder...', act: function () { m.dialog = 'driveDir'; } },
+          { label: 'Choose Drive Library...', act: function () { m.dialog = 'driveDir'; } } ] },
+        { title: 'States', items: [
+          { label: 'Save State', sub: save },
+          { label: 'Load State', sub: load },
+          { sep: true },
+          // a page cannot open a file manager on the device, so it shows where the slots are
+          { label: 'Open States Folder',
+            act: function () { m.status = m.dirs.state || 'The states folder is not known yet'; } } ] }
+      ];
+    }
+    return { build: build, esc: esc, rows: rows, size: size, cmd: cmd, prop: prop,
+             COLOURS: COLOURS };
+  })());
+
   var st = event.icon.data('asr10');
   if (!st) {
-    st = { chars: new Array(22).fill(32), annun: new Array(32).fill(0), blink: true };
+    st = { chars: new Array(22).fill(32), annun: new Array(32).fill(0), blink: true,
+           menu: { colour: 0, lcd: false, open: -1, dialog: '', status: '',
+                   dirs: {}, floppy: [], drives: [], bus: [], slots: '00000000' } };
     event.icon.data('asr10', st);
   }
   var canvas = event.icon.find('.asr10-vfd')[0];
+  var m = st.menu;
+  st.funcs = funcs;
+
+  // the display follows View > Colour, and View > Screen picks the VFD or the LCD's purple
+  function paint() {
+    var c = MENU.COLOURS[m.colour] || MENU.COLOURS[0];
+    var hex = m.lcd ? '#c89bff' : c.vfd;
+    var n = parseInt(hex.slice(1), 16);
+    st.lit = hex;
+    st.ghost = 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',0.13)';
+    if (canvas) ASR10.draw(canvas, st);
+  }
+
+  function close() { m.open = -1; m.dialog = ''; render(); }
+
+  function render() {
+    var icon = event.icon, f = st.funcs;
+    var menus = MENU.build(m, f);
+
+    var titles = icon.find('.asr10-titles').empty();
+    menus.forEach(function (menu, i) {
+      $('<div class="asr10-title"></div>').text(menu.title)
+        .toggleClass('open', m.open === i)
+        .on('mousedown', function (e) {
+          e.preventDefault(); e.stopPropagation();
+          m.open = (m.open === i) ? -1 : i;
+          render();
+        })
+        .on('mouseenter', function () { if (m.open >= 0 && m.open !== i) { m.open = i; render(); } })
+        .appendTo(titles);
+    });
+    icon.find('.asr10-status').text(m.status || '');
+
+    var host = icon.find('.asr10-menus').empty();
+    if (m.open >= 0 && menus[m.open]) {
+      var at = titles.children().eq(m.open);
+      var panel = $('<div class="asr10-menu"></div>')
+        .css('left', (at.position().left + titles.position().left) + 'px');
+      menus[m.open].items.forEach(function (it) { panel.append(item(it, f)); });
+      host.append(panel);
+    }
+    if (m.dialog) host.append(dialog(f));
+  }
+
+  function item(it, f) {
+    if (it.sep) return $('<div class="asr10-sep"></div>');
+    var row = $('<div class="asr10-item"></div>')
+      .toggleClass('disabled', !!it.disabled)
+      .append($('<span></span>').text(it.label));
+    if (it.check) row.prepend('<span class="asr10-check">\u2713</span>');
+    if (it.sub)   row.append('<span class="asr10-arrow">\u25b8</span>');
+    if (it.disabled) return row;
+
+    if (it.sub) {
+      var sub = $('<div class="asr10-menu asr10-sub"></div>').hide();
+      it.sub.forEach(function (s2) { sub.append(item(s2, f)); });
+      row.append(sub);
+      row.on('mouseenter', function () { sub.show(); })
+         .on('mouseleave', function () { sub.hide(); });
+      return row;
+    }
+    row.on('mousedown', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      if (it.act) it.act();
+      m.open = -1;
+      paint();
+      render();
+    });
+    return row;
+  }
+
+  // The X11 GUI opens zenity for a path and has its own drawn Disk Library and SCSI pages.
+  // A web page has neither, so both are drawn here from the listings the plug-in sends.
+  function dialog(f) {
+    var kind = m.dialog;
+    var box = $('<div class="asr10-dialog"></div>');
+    var head = $('<h2></h2>').text(
+      kind === 'floppy' ? 'Disk Library' :
+      kind === 'scsi'   ? 'SCSI Drives' :
+      kind === 'floppyDir' ? 'Folder with disk images' : 'Folder with SCSI drive images');
+    $('<span class="asr10-close" title="Close">\u2715</span>')
+      .on('mousedown', function (e) { e.preventDefault(); e.stopPropagation(); close(); })
+      .prependTo(head);
+    box.append(head);
+    var body = $('<div class="asr10-body"></div>').appendTo(box);
+    box.on('mousedown', function (e) { e.stopPropagation(); });
+
+    if (kind === 'floppyDir' || kind === 'driveDir') {
+      var which = kind === 'floppyDir' ? 'floppyDir' : 'driveDir';
+      body.append($('<div class="asr10-empty"></div>').text(
+        'The folder is read on the machine the plug-in runs on, so type its path there.'));
+      var foot = $('<div class="asr10-foot"></div>').appendTo(box);
+      var input = $('<input type="text">')
+        .val(kind === 'floppyDir' ? (m.dirs.floppy || '') : (m.dirs.drive || '')).appendTo(foot);
+      $('<button>Use this folder</button>').on('mousedown', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        MENU.prop(f, which, input.val());
+        m.dialog = kind === 'floppyDir' ? 'floppy' : 'scsi';
+        render();
+      }).appendTo(foot);
+      return box;
+    }
+
+    if (kind === 'floppy') {
+      if (!m.floppy.length)
+        body.append($('<div class="asr10-empty"></div>').text(
+          'No disk images in ' + (m.dirs.floppy || 'the disk folder')));
+      m.floppy.forEach(function (d) {
+        $('<div class="asr10-row"></div>')
+          .append($('<span></span>').text(d.name))
+          .append($('<span class="asr10-sz"></span>').text(MENU.size(d.size)))
+          .on('mousedown', function (e) {
+            e.preventDefault(); e.stopPropagation();
+            MENU.cmd(f, 'insert:' + d.path);
+            m.status = 'Inserted ' + d.name;
+            close();
+          }).appendTo(body);
+      });
+      var ff = $('<div class="asr10-foot"></div>').appendTo(box);
+      $('<span></span>').css('flex', '1').text(m.dirs.floppy || '').appendTo(ff);
+      $('<button>Rescan</button>').on('mousedown', function (e) {
+        e.preventDefault(); e.stopPropagation(); MENU.cmd(f, 'rescanFloppies');
+      }).appendTo(ff);
+      return box;
+    }
+
+    // SCSI: what is on the bus now, then the drives that can be mounted
+    var sel = $('<select></select>');
+    for (var i = 0; i < 8; i++) {
+      var taken = m.bus[i] ? ' - ' + m.bus[i].split('/').pop() : ' - free';
+      sel.append($('<option></option>').attr('value', i).text('ID ' + i + taken));
+    }
+    for (var j = 0; j < 8; j++) if (!m.bus[j]) { sel.val(j); break; }
+
+    m.bus.forEach(function (path, id) {
+      if (!path) return;
+      $('<div class="asr10-row"></div>')
+        .append($('<span class="asr10-id"></span>').text('ID ' + id))
+        .append($('<span></span>').text(path.split('/').pop()))
+        .append($('<span class="asr10-sz"></span>').text('unmount'))
+        .on('mousedown', function (e) {
+          e.preventDefault(); e.stopPropagation();
+          MENU.cmd(f, 'mount:' + id + '\\t');
+          m.status = 'Unmounted ID ' + id;
+          render();
+        }).appendTo(body);
+    });
+    if (m.bus.some(function (b) { return !!b; }))
+      body.append($('<div class="asr10-sep"></div>'));
+    if (!m.drives.length)
+      body.append($('<div class="asr10-empty"></div>').text(
+        'No drive images in ' + (m.dirs.drive || 'the SCSI folder')));
+    m.drives.forEach(function (d) {
+      $('<div class="asr10-row"></div>')
+        .append($('<span></span>').text(d.name))
+        .append($('<span class="asr10-sz"></span>').text(MENU.size(d.size)))
+        .on('mousedown', function (e) {
+          e.preventDefault(); e.stopPropagation();
+          MENU.cmd(f, 'mount:' + sel.val() + '\\t' + d.path);
+          m.status = 'Mounted ' + d.name + ' on ID ' + sel.val();
+          render();
+        }).appendTo(body);
+    });
+    var sf = $('<div class="asr10-foot"></div>').appendTo(box);
+    sel.appendTo(sf);
+    $('<button>Rescan</button>').on('mousedown', function (e) {
+      e.preventDefault(); e.stopPropagation(); MENU.cmd(f, 'rescanDrives');
+    }).appendTo(sf);
+    return box;
+  }
+
 
   if (event.type === 'start') {
     var vals = event.ports || [];
     for (var i = 0; i < vals.length; i++) apply(st, vals[i].symbol, vals[i].value);
-    if (canvas) ASR10.draw(canvas, st);
+    paint();
+    render();
+    // a click anywhere else closes an open menu, as it does in the X11 GUI
+    if (!st.closer) {
+      st.closer = function () { if (m.open >= 0) { m.open = -1; render(); } };
+      $(document).on('mousedown', st.closer);
+    }
+    // the page has just opened and knows none of the folders, listings or slots: ask
+    funcs.patch_get('%(uri)s#status');
     // the blinking annunciators and characters run at the same 4 Hz as the native display
     if (st.timer) clearInterval(st.timer);
     st.timer = setInterval(function () {
@@ -261,7 +615,28 @@ function (event) {
       else clearInterval(st.timer);
     }, 250);
   } else if (event.type === 'change') {
-    if (apply(st, event.symbol, event.value) && canvas) ASR10.draw(canvas, st);
+    if (event.uri) {
+      // a property the plug-in sent back: a listing, a folder, the bus, the slots
+      var key = String(event.uri).split('#').pop(), v = event.value;
+      if      (key === 'floppyList') m.floppy = MENU.rows(v);
+      else if (key === 'driveList')  m.drives = MENU.rows(v);
+      else if (key === 'floppyDir')  m.dirs.floppy = v;
+      else if (key === 'driveDir')   m.dirs.drive = v;
+      else if (key === 'stateDir')   m.dirs.state = v;
+      else if (key === 'stateSlots') m.slots = v;
+      else if (key === 'status')     m.status = v;
+      else if (key === 'scsiBus') {
+        m.bus = [];
+        String(v || '').split('\\n').forEach(function (line) {
+          if (!line) return;
+          var f2 = line.split('\\t');
+          m.bus[parseInt(f2[0], 10)] = f2[1] || '';
+        });
+      } else return;
+      render();
+    } else if (apply(st, event.symbol, event.value) && canvas) {
+      ASR10.draw(canvas, st);
+    }
   }
 
   function apply(st, sym, value) {
@@ -277,7 +652,9 @@ function (event) {
     return false;
   }
 }
-""" % {"charset": "[" + ",".join("0x%04x" % c for c in charset) + "]",
+""" % {"uri": PLUGIN_URI,
+       "colours": json.dumps([{"name": c["name"], "vfd": c["vfd"]} for c in COLOURS]),
+       "charset": "[" + ",".join("0x%04x" % c for c in charset) + "]",
        "legends": "[" + ",".join(
            '{t:"%s",g:%d,i:%d,x:%g,y:%g,w:%g,h:%g}' % (l["t"], l["g"], l["i"], l["x"], l["y"], l["w"], l["h"])
            for l in legs) + "]"}

@@ -1,4 +1,10 @@
 <div class="mod-pedal mod-asr10" mod-instance-id="{{{instanceID}}}">
+  <div class="asr10-menubar">
+    <div mod-role="drag-handle" class="mod-drag-handle" title="Drag to move"></div>
+    <div class="asr10-titles"></div>
+    <div class="asr10-status"></div>
+  </div>
+  <div class="asr10-menus"></div>
   <div class="asr10-face">
     <canvas class="asr10-vfd" width="640" height="154" style="left:31.1764%;top:14.9617%;width:33.1014%;height:28.4566%"></canvas>
     <div class="asr10-btn" mod-role="input-control-port" mod-widget="switch" mod-port-symbol="env1" title="env1" style="left:18.115%;top:13.4337%;width:3.2886%;height:4.7755%"></div>
@@ -41,7 +47,6 @@
     <div class="asr10-btn" mod-role="input-control-port" mod-widget="switch" mod-port-symbol="enter" title="enter" style="left:74.1179%;top:73.5944%;width:3.2621%;height:8.0204%"></div>
     <div class="asr10-btn" mod-role="input-control-port" mod-widget="switch" mod-port-symbol="eject" title="eject" style="left:89.465%;top:22.602%;width:1.6579%;height:12.9872%"></div>
   </div>
-  <div mod-role="drag-handle" class="mod-drag-handle" title="Drag to move"></div>
   <div class="mod-pedal-input">
     {{#effect.ports.audio.input}}
     <div class="mod-input mod-input-disconnected" title="{{name}}" mod-role="input-audio-port" mod-port-symbol="{{symbol}}">

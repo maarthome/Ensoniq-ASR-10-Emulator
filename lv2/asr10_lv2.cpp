@@ -441,11 +441,42 @@ static void run(LV2_Handle instance, uint32_t n_samples) {
                                     publish(self, Asr10Lv2::S_SCSI_BUS);
                                 }
                             } else if (id == self->urids.command && str) {
-                                if      (!strcmp(str, "saveDisk"))       schedule(self, OP_SAVE_DISK);
-                                else if (!strcmp(str, "rescanFloppies")) schedule(self, OP_LIST_FLOPPY);
-                                else if (!strcmp(str, "rescanDrives"))   schedule(self, OP_LIST_DRIVES);
-                                else if (!strcmp(str, "slots"))          schedule(self, OP_SLOTS);
-                                else if (!strcmp(str, "reloadSettings")) {
+                                // The host drops a patch:Set whose value equals the one it
+                                // already holds, which would swallow the second press of any
+                                // menu item. The page therefore puts "|<count>" on the end of
+                                // every command to keep it distinct; it is cut off here.
+                                char cmd[512];
+                                size_t n = strlen(str);
+                                if (n >= sizeof cmd) n = sizeof cmd - 1;
+                                memcpy(cmd, str, n);
+                                cmd[n] = 0;
+                                if (char *bar = strrchr(cmd, '|')) *bar = 0;
+
+                                if (!strncmp(cmd, "stateSave:", 10)) {
+                                    const int sl = atoi(cmd + 10);
+                                    if (sl >= 0 && sl < 8) schedule(self, OP_STATE_SAVE, sl);
+                                } else if (!strncmp(cmd, "stateLoad:", 10)) {
+                                    const int sl = atoi(cmd + 10);
+                                    if (sl >= 0 && sl < 8) schedule(self, OP_STATE_LOAD, sl);
+                                } else if (!strncmp(cmd, "mount:", 6)) {
+                                    const char *a = cmd + 6, *tab = strchr(a, '\t');
+                                    const int bus = atoi(a);
+                                    if (bus >= 0 && bus < 8) {
+                                        if (tab && tab[1]) self->engine.mount_scsi(bus, tab + 1, 0);
+                                        else               self->engine.unmount_scsi(bus);
+                                        self->scsi_bus_text = scsi_bus_text(self);
+                                        publish(self, Asr10Lv2::S_SCSI_BUS);
+                                    }
+                                } else if (!strncmp(cmd, "insert:", 7)) {
+                                    self->floppy_path = cmd + 7;
+                                    if (!self->floppy_path.empty()) self->engine.insert_disk(self->floppy_path);
+                                    else                            self->engine.eject_disk();
+                                    publish(self, Asr10Lv2::S_FLOPPY);
+                                } else if (!strcmp(cmd, "saveDisk"))       schedule(self, OP_SAVE_DISK);
+                                else if (!strcmp(cmd, "rescanFloppies")) schedule(self, OP_LIST_FLOPPY);
+                                else if (!strcmp(cmd, "rescanDrives"))   schedule(self, OP_LIST_DRIVES);
+                                else if (!strcmp(cmd, "slots"))          schedule(self, OP_SLOTS);
+                                else if (!strcmp(cmd, "reloadSettings")) {
                                     self->engine.check_settings();
                                     set_status(self, "Settings reloaded");
                                 }

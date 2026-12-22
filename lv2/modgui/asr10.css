@@ -1,20 +1,81 @@
-.mod-asr10 { position: relative; width: 1400px; height: 392px; }
-/* The drag handle is a strip along the top bezel: the topmost control sits at y=52,
-   so 44px cannot swallow a button press. Without it the pedal is not draggable. */
+.mod-asr10 { position: relative; width: 1400px; height: 418px; }
+/* The handle fills the menu bar but sits under the titles, so dragging starts anywhere on
+   the bar except on a menu. Without an element carrying mod-role=drag-handle modgui.js
+   never makes the pedal draggable at all. */
 .mod-asr10 .mod-drag-handle {
-    position: absolute; left: 0; top: 0; width: 100%; height: 44px;
-    cursor: move; z-index: 5;
+    position: absolute; inset: 0; cursor: move; z-index: 1;
 }
 /* Jacks down the two side bezels, clear of the panel's own controls. */
 .mod-asr10 .mod-pedal-input,
-.mod-asr10 .mod-pedal-output { position: absolute; top: 96px; z-index: 6; }
+.mod-asr10 .mod-pedal-output { position: absolute; top: 122px; z-index: 6; }
 .mod-asr10 .mod-pedal-input  { left: 0; }
 .mod-asr10 .mod-pedal-output { right: 0; }
 .mod-asr10 .mod-input,
 .mod-asr10 .mod-output { display: block; margin: 3px 0; }
 
+/* ---- the menu bar: File View Settings OEX Floppy SCSI States, as the X11 GUI draws it */
+.mod-asr10 .asr10-menubar {
+    position: absolute; left: 0; top: 0; width: 100%; height: 26px;
+    background: linear-gradient(#303338, #212429); border-bottom: 1px solid #14161a;
+    font: 12px/26px "DejaVu Sans", "Liberation Sans", Arial, sans-serif;
+    color: #d6d9dd; user-select: none; overflow: hidden; z-index: 20;
+}
+.mod-asr10 .asr10-titles { position: absolute; left: 6px; top: 0; white-space: nowrap; z-index: 2; }
+.mod-asr10 .asr10-title {
+    display: inline-block; padding: 0 10px; height: 26px; cursor: default;
+}
+.mod-asr10 .asr10-title:hover, .mod-asr10 .asr10-title.open { background: #3f8fd0; color: #fff; }
+.mod-asr10 .asr10-status {
+    position: absolute; right: 10px; top: 0; max-width: 46%; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; color: #93d2f5; z-index: 2; pointer-events: none;
+}
+/* the pull-downs live outside the bar so they are not clipped by its overflow */
+.mod-asr10 .asr10-menus { position: absolute; left: 0; top: 0; width: 100%; height: 0; z-index: 30; }
+.mod-asr10 .asr10-menu {
+    position: absolute; top: 26px; min-width: 150px; padding: 4px 0;
+    background: #272a2f; border: 1px solid #14161a; box-shadow: 0 6px 18px rgba(0,0,0,.55);
+    font: 12px/20px "DejaVu Sans", "Liberation Sans", Arial, sans-serif; color: #d6d9dd;
+}
+.mod-asr10 .asr10-item { position: relative; padding: 2px 26px 2px 24px; cursor: default; white-space: nowrap; }
+.mod-asr10 .asr10-item:hover { background: #3f8fd0; color: #fff; }
+.mod-asr10 .asr10-item.disabled { color: #7c8085; }
+.mod-asr10 .asr10-item.disabled:hover { background: none; color: #7c8085; }
+.mod-asr10 .asr10-sep { height: 1px; margin: 4px 8px; background: #3a3e44; }
+.mod-asr10 .asr10-check { position: absolute; left: 8px; }
+.mod-asr10 .asr10-arrow { position: absolute; right: 8px; }
+.mod-asr10 .asr10-sub { position: absolute; left: 100%; top: -5px; }
+
+/* ---- the disk library and the SCSI page, the two drawn pages the X11 GUI has */
+.mod-asr10 .asr10-dialog {
+    position: absolute; left: 50%; top: 50px; width: 760px; max-height: 332px;
+    transform: translateX(-50%); display: flex; flex-direction: column;
+    background: #232629; border: 1px solid #0e1013; box-shadow: 0 10px 34px rgba(0,0,0,.6);
+    font: 12px/18px "DejaVu Sans", "Liberation Sans", Arial, sans-serif; color: #d6d9dd; z-index: 40;
+}
+.mod-asr10 .asr10-dialog h2 {
+    margin: 0; padding: 7px 10px; font-size: 13px; font-weight: normal;
+    background: linear-gradient(#303338, #262a2e); border-bottom: 1px solid #14161a;
+}
+.mod-asr10 .asr10-dialog .asr10-close { float: right; cursor: pointer; padding: 0 4px; }
+.mod-asr10 .asr10-dialog .asr10-close:hover { color: #fff; }
+.mod-asr10 .asr10-body { overflow: auto; padding: 6px 0; }
+.mod-asr10 .asr10-row { padding: 3px 10px; cursor: pointer; display: flex; gap: 10px; }
+.mod-asr10 .asr10-row:hover { background: #3f8fd0; color: #fff; }
+.mod-asr10 .asr10-row .asr10-sz { margin-left: auto; color: #8d9298; }
+.mod-asr10 .asr10-row:hover .asr10-sz { color: #e6f2fb; }
+.mod-asr10 .asr10-foot { padding: 6px 10px; border-top: 1px solid #14161a; display: flex; gap: 8px; }
+.mod-asr10 .asr10-foot input {
+    flex: 1; background: #1a1c1f; border: 1px solid #3a3e44; color: #d6d9dd; padding: 3px 6px;
+}
+.mod-asr10 .asr10-foot button {
+    background: #3a3e44; border: 1px solid #14161a; color: #d6d9dd; padding: 3px 10px; cursor: pointer;
+}
+.mod-asr10 .asr10-foot button:hover { background: #3f8fd0; color: #fff; }
+.mod-asr10 .asr10-id { width: 44px; color: #93d2f5; }
+.mod-asr10 .asr10-empty { padding: 14px 12px; color: #8d9298; }
+
 .mod-asr10 .asr10-face {
-    position: absolute; inset: 0;
+    position: absolute; left: 0; right: 0; bottom: 0; top: 26px;
     background-repeat: no-repeat;
     background-position: center;
     background-size: 100% 100%;

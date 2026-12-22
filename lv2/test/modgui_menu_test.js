@@ -1,0 +1,144 @@
+// Runs the generated modgui JS the way mod-ui does: a jQuery icon element, a (event, funcs)
+// call, and the same event shapes modgui.js sends.
+const fs = require('fs');
+const { JSDOM } = require('jsdom');
+
+const LV2 = require('path').join(__dirname, '..', 'modgui') + '/';
+let html = fs.readFileSync(LV2 + 'asr10.html', 'utf8');
+// expand the Mustache the way MOD would, with one audio in and one out
+html = html.replace(/\{\{#effect\.ports\.(audio|midi|cv)\.(input|output)\}\}([\s\S]*?)\{\{\/effect\.ports\.\1\.\2\}\}/g,
+  (_m, kind, dir, body) => (kind === 'cv' ? '' : body.replace(/\{\{name\}\}/g, kind).replace(/\{\{symbol\}\}/g, kind + '_' + dir)));
+html = html.replace(/\{\{\{instanceID\}\}\}/g, 'graph_asr10');
+
+const dom = new JSDOM(`<!doctype html><body><div id="host">${html}</div></body>`,
+  { pretendToBeVisual: true });
+const window = dom.window;
+window.HTMLCanvasElement.prototype.getContext = () => null;
+global.window = window;
+global.document = window.document;
+const jq = require('jquery');
+const $ = (typeof jq === 'function' && !jq.fn) ? jq(window) : jq;
+global.$ = $;
+
+const src = fs.readFileSync(LV2 + 'asr10.js', 'utf8');
+const plugin = eval('(' + src + ')');
+
+const calls = [];
+const funcs = {
+  set_port_value: (s, v) => calls.push(['port', s, v]),
+  patch_get: (u) => calls.push(['get', u]),
+  patch_set: (u, t, v) => calls.push(['set', u.split('#').pop(), String(v)]),
+};
+const icon = $('#host > .mod-asr10');
+const data = {};
+const ev = (e) => plugin(Object.assign({ icon, data, settings: $('<div>') }, e), funcs);
+
+let fails = 0;
+function ok(name, cond, extra) {
+  console.log((cond ? '  PASS  ' : '  FAIL  ') + name + (cond ? '' : '   <- ' + extra));
+  if (!cond) fails++;
+}
+const titles = () => icon.find('.asr10-title').map((i, e) => $(e).text()).get();
+function clickTitle(t) {
+  icon.find('.asr10-title').filter((i, e) => $(e).text() === t).trigger('mousedown');
+}
+function items() { return icon.find('.asr10-menus .asr10-menu').first().children('.asr10-item'); }
+function clickItem(label) {
+  const el = icon.find('.asr10-menus .asr10-item').filter((i, e) => $(e).text().indexOf(label) === 0).first();
+  if (!el.length) return false;
+  el.trigger('mousedown');
+  return true;
+}
+
+// ---- start
+ev({ type: 'start', ports: [], parameters: [] });
+ok('seven menus, in the X11 order',
+   titles().join(',') === 'File,View,Settings,OEX,Floppy,SCSI,States', titles().join(','));
+ok('asks the plug-in for its state on open',
+   calls.some(c => c[0] === 'get'), JSON.stringify(calls));
+ok('the pedal still has a drag handle', icon.find('[mod-role=drag-handle]').length === 1);
+ok('the pedal has its audio jacks',
+   icon.find('[mod-role=input-audio-port]').length > 0 && icon.find('[mod-role=output-audio-port]').length > 0);
+
+// ---- File menu
+clickTitle('File');
+ok('File has five entries (4 items + separator)', items().length === 4, items().length);
+calls.length = 0;
+ok('Eject Disk is clickable', clickItem('Eject Disk'));
+ok('Eject Disk drives the eject port',
+   calls.some(c => c[0] === 'port' && c[1] === 'eject' && c[2] === 1), JSON.stringify(calls));
+ok('the menu closes after a choice', icon.find('.asr10-menus .asr10-menu').length === 0);
+
+calls.length = 0;
+clickTitle('File'); clickItem('Save Disk');
+ok('Save Disk sends the saveDisk command',
+   calls.some(c => c[0] === 'set' && c[1] === 'command' && c[2].indexOf('saveDisk|') === 0), JSON.stringify(calls));
+
+// the host drops a repeated identical value, so two presses must differ
+calls.length = 0;
+clickTitle('File'); clickItem('Save Disk');
+clickTitle('File'); clickItem('Save Disk');
+const two = calls.filter(c => c[1] === 'command').map(c => c[2]);
+ok('a second press sends a different value', two.length === 2 && two[0] !== two[1], two.join(' / '));
+
+// ---- States reflects what the plug-in reported
+ev({ type: 'change', uri: 'x#stateSlots', value: '10100000' });
+clickTitle('States');
+const st = icon.find('.asr10-menus .asr10-item').map((i, e) => $(e).text()).get().join('|');
+ok('Save State and Load State are submenus', st.indexOf('Save State') >= 0 && st.indexOf('Load State') >= 0, st);
+const load = icon.find('.asr10-menus .asr10-item').filter((i, e) => $(e).text().indexOf('Load State') === 0);
+const subs = load.find('.asr10-item').map((i, e) => $(e).text()).get();
+ok('slot 1 is in use, slot 2 is empty',
+   subs[0].indexOf('(empty)') < 0 && subs[1].indexOf('(empty)') >= 0, subs.slice(0, 3).join(' / '));
+calls.length = 0;
+load.find('.asr10-item').eq(0).trigger('mousedown');
+ok('loading slot 1 sends stateLoad:0',
+   calls.some(c => c[1] === 'command' && c[2].indexOf('stateLoad:0|') === 0), JSON.stringify(calls));
+
+// ---- the disk library, filled from the plug-in's listing
+ev({ type: 'change', uri: 'x#floppyDir', value: '/home/maart/floppies' });
+ev({ type: 'change', uri: 'x#floppyList',
+     value: 'TUTORIAL.img\t/home/maart/floppies/TUTORIAL.img\t1638400\nDRUMS.EDA\t/home/maart/floppies/DRUMS.EDA\t819200\n' });
+clickTitle('Floppy'); clickItem('Disk Library');
+const rows = icon.find('.asr10-dialog .asr10-row');
+ok('the disk library lists both images', rows.length === 2, rows.length);
+ok('it shows a readable size', icon.find('.asr10-dialog .asr10-sz').first().text() === '1.6 MB',
+   icon.find('.asr10-dialog .asr10-sz').first().text());
+calls.length = 0;
+rows.eq(0).trigger('mousedown');
+ok('choosing a disk inserts it by full path',
+   calls.some(c => c[1] === 'command' && c[2].indexOf('insert:/home/maart/floppies/TUTORIAL.img|') === 0),
+   JSON.stringify(calls));
+
+// ---- SCSI
+ev({ type: 'change', uri: 'x#scsiBus', value: '0\t/srv/disks/BIG.img\n1\t\n2\t\n3\t\n4\t\n5\t\n6\t\n7\t\n' });
+ev({ type: 'change', uri: 'x#driveList', value: 'SPARE.img\t/srv/disks/SPARE.img\t104857600\n' });
+clickTitle('SCSI'); clickItem('SCSI Drives');
+const srows = icon.find('.asr10-dialog .asr10-row');
+ok('the SCSI page shows the mounted drive and the spare', srows.length === 2, srows.length);
+calls.length = 0;
+srows.eq(0).trigger('mousedown');
+ok('clicking a mounted drive unmounts that ID',
+   calls.some(c => c[1] === 'command' && /^mount:0\t\|/.test(c[2])), JSON.stringify(calls));
+calls.length = 0;
+icon.find('.asr10-dialog .asr10-row').eq(1).trigger('mousedown');
+ok('clicking a spare mounts it on the first free ID',
+   calls.some(c => c[1] === 'command' && /^mount:1\t\/srv\/disks\/SPARE\.img\|/.test(c[2])),
+   JSON.stringify(calls));
+
+// ---- View: colour and screen
+clickTitle('View');
+const colour = icon.find('.asr10-menus .asr10-item').filter((i, e) => $(e).text().indexOf('Colour') === 0);
+ok('Colour has the nine choices from display_colours.h', colour.find('.asr10-item').length === 9,
+   colour.find('.asr10-item').length);
+ok('Screen: VFD is ticked to start with',
+   icon.find('.asr10-menus .asr10-item').filter((i, e) => $(e).text().indexOf('Screen: VFD') >= 0)
+       .find('.asr10-check').length === 1);
+
+// ---- status line
+ev({ type: 'change', uri: 'x#status', value: 'Saved slot 3' });
+ok('the status line shows what the plug-in reported',
+   icon.find('.asr10-status').text() === 'Saved slot 3', icon.find('.asr10-status').text());
+
+console.log(fails ? `\n${fails} FAILED` : '\nall passed');
+process.exit(fails ? 1 : 0);
