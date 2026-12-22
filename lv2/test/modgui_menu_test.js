@@ -73,6 +73,13 @@ ok('the handle covers the pedal, not just the menu bar',
   ok('buttons take their own presses back', rule('.mod-asr10 .asr10-btn', 'pointer-events: auto'));
   ok('the menu bar lets presses through', rule('.mod-asr10 .asr10-menubar', 'pointer-events: none'));
   ok('menu titles take theirs back', rule('.mod-asr10 .asr10-title', 'pointer-events: auto'));
+  // the faceplate holds the controls, so a z-index on it makes a stacking context and
+  // pins every one of them under the drag handle whatever their own z-index
+  ok('the faceplate sets no z-index, so it cannot trap the controls',
+     !rule('.mod-asr10 .asr10-face', 'z-index'));
+  ok('controls stack above the handle',
+     rule('.mod-asr10 .asr10-btn', 'z-index: 2') &&
+     rule('.mod-asr10 .mod-drag-handle', 'z-index: 1'));
 }
 ok('the pedal has its audio jacks',
    icon.find('[mod-role=input-audio-port]').length > 0 && icon.find('[mod-role=output-audio-port]').length > 0);

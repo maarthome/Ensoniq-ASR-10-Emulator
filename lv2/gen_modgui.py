@@ -160,7 +160,11 @@ PANEL_B64 = base64.b64encode(_data).decode()
 print(f"faceplate embedded: {len(_data)} bytes -> {len(PANEL_B64)} base64")
 
 css = f""".mod-asr10 {{ position: relative; width: {IW}px; height: {IH + BAR}px; }}
-/* The handle covers the whole pedal but lies under everything that can be clicked, so a
+/* NOTE: .asr10-face must not set a z-index. It would become a stacking context, and the
+   controls inside it could then never rise above this handle whatever their own z-index:
+   the handle would take every press and the panel would be one big move cursor.
+
+   The handle covers the whole pedal but lies under everything that can be clicked, so a
    press on a button, a menu or a jack reaches that and a press anywhere else - bare
    faceplate, the empty part of the menu bar - starts a drag. jQuery UI decides by what
    the press landed on, so the stacking order is what separates the two. Without an
@@ -244,14 +248,14 @@ css = f""".mod-asr10 {{ position: relative; width: {IW}px; height: {IH + BAR}px;
 .mod-asr10 .asr10-empty {{ padding: 14px 12px; color: #8d9298; }}
 
 .mod-asr10 .asr10-face {{
-    position: absolute; left: 0; right: 0; bottom: 0; top: {BAR}px; z-index: 0;
+    position: absolute; left: 0; right: 0; bottom: 0; top: {BAR}px;
     pointer-events: none;
     background-repeat: no-repeat;
     background-position: center;
     background-size: 100% 100%;
     background-image: url(data:image/png;base64,{PANEL_B64});
 }}
-.mod-asr10 .asr10-vfd {{ position: absolute; pointer-events: none; }}
+.mod-asr10 .asr10-vfd {{ position: absolute; pointer-events: none; z-index: 2; }}
 .mod-asr10 .asr10-btn {{
     position: absolute; cursor: pointer; border-radius: 2px; z-index: 2; pointer-events: auto;
     background: rgba(255,255,255,0); transition: background .06s linear;
@@ -260,7 +264,7 @@ css = f""".mod-asr10 {{ position: relative; width: {IW}px; height: {IH + BAR}px;
 /* The lamps above Instrument 1-8. Dark when off, and the two lit colours are the ones
    src/rack_ui.cpp uses, so the two GUIs agree: 0xff2a1a loaded, 0xffc020 selected. */
 .mod-asr10 .asr10-led {{
-    position: absolute; border-radius: 1px; pointer-events: none;
+    position: absolute; border-radius: 1px; pointer-events: none; z-index: 2;
     background: rgba(20,16,14,0.55);
 }}
 .mod-asr10 .asr10-led.lit-load {{
