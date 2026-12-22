@@ -102,8 +102,7 @@ for _sym, _k in (("volume", "volume"), ("data", "data")):
 _in = G["input"]
 html.append(f'    <div class="asr10-knob" data-port="input_level" title="input level" '
             f'style="left:{pct(_in["cx"] - _in["r"], IW)}%;top:{pct(_in["cy"] - _in["r"], IH)}%;'
-            f'width:{pct(2 * _in["r"], IW)}%;height:{pct(2 * _in["r"], IH)}%">'
-            f'<div class="asr10-pointer"></div></div>')
+            f'width:{pct(2 * _in["r"], IW)}%;height:{pct(2 * _in["r"], IH)}%"></div>')
 
 e = G["eject"]
 html.append(f'    <div class="asr10-btn" data-command="eject" title="eject" '
@@ -177,6 +176,23 @@ try:
     _plate = _Im.open(HERE / "modgui" / "panel.png").convert("RGB")
     for _k in ("volume", "data"):
         _erase_cap(_plate, G[_k])
+    # The instrument lamps are lit in the render too, so a live lamp drawn over one leaves
+    # the baked colour showing round its edge - red over yellow. They are painted out with
+    # the panel colour just above them and the live lamp supplies every state, off included.
+    for _i in range(8):
+        _cx = (765.5 + 61.6 * _i) * SCALE + OFF_X
+        _cy = 512.0 * SCALE + OFF_Y
+        _hw, _hh = 14.0 * SCALE / 2 + 11, 8.0 * SCALE / 2 + 11
+        _box = (int(_cx - _hw), int(_cy - _hh), int(_cx + _hw) + 1, int(_cy + _hh) + 1)
+        # A patch from beside the lamp brings its neighbour's glow with it, so a narrow
+        # column is taken from the middle of the gap between two lamps - the darkest place
+        # on the row - and tiled across. The panel shades top to bottom, not side to side,
+        # so a column repeated sideways matches what was there.
+        _gap = int(_cx + 61.6 * SCALE / 2)
+        if _gap + 3 > _plate.width: _gap = int(_cx - 61.6 * SCALE / 2)
+        _col = _plate.crop((_gap - 2, _box[1], _gap + 3, _box[3]))
+        for _x in range(_box[0], _box[2], _col.width):
+            _plate.paste(_col, (_x, _box[1]))
     _capless = HERE / "modgui" / ".panel-capless.png"
     _plate.save(_capless)
     _PANEL_SRC = _capless
@@ -318,7 +334,8 @@ css = f""".mod-asr10 {{ position: relative; width: {IW}px; height: {IH + BAR}px;
    src/rack_ui.cpp uses, so the two GUIs agree: 0xff2a1a loaded, 0xffc020 selected. */
 .mod-asr10 .asr10-led {{
     position: absolute; border-radius: 1px; pointer-events: none; z-index: 2;
-    background: rgba(20,16,14,0.55);
+    background: #241a17;
+    box-shadow: inset 0 1px 1px rgba(0,0,0,.6);
 }}
 .mod-asr10 .asr10-led.lit-load {{
     background: #ff2a1a; box-shadow: 0 0 6px 1px rgba(255,42,26,0.75);
@@ -343,11 +360,10 @@ css = f""".mod-asr10 {{ position: relative; width: {IW}px; height: {IH + BAR}px;
     position: absolute; cursor: ns-resize; border-radius: 50%;
     z-index: 2; pointer-events: auto;
 }}
-.mod-asr10 .asr10-knob .asr10-pointer {{
-    position: absolute; left: 50%; top: 8%; width: 2px; height: 42%;
-    margin-left: -1px; background: #e8eaec; border-radius: 1px;
-    transform-origin: 50% 100%; pointer-events: none;
-}}
+/* No pointer is drawn here. The knob in the artwork has one, and a second would be two
+   pointers on one knob; it cannot be painted out the way the faders and lamps were,
+   because a knob face is lit from one side and loses its shape if it is flattened. The
+   knob still turns by dragging, and its value shows in the host's own panel. */
 """
 (HERE / "modgui" / "asr10.css").write_text(css)
 print(f"modgui: {sum(1 for b in G['buttons'] if b['code'] in code2sym)} buttons, "
@@ -677,9 +693,7 @@ function (event, funcs) {
   function showControl(port, v) {
     var el = icon.find('[data-port="' + port + '"]');
     if (!el.length) return;
-    if (el.hasClass('asr10-knob'))
-      el.find('.asr10-pointer').css('transform', 'rotate(' + (-140 + 280 * v) + 'deg)');
-    else
+    if (!el.hasClass('asr10-knob'))
       el.find('.asr10-cap').css('top', ((1 - v) * 100) + '%%');
   }
 
