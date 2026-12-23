@@ -133,3 +133,17 @@ Prints a volume's structure - blocks 0-2, every directory entry, which early blo
 written. Opens the image read-only. For working out what a field is for.
 
     python3 tools/ensoniq_probe-CLAUDE.py ~/scsi/CDR-03.iso
+
+### `ensoniq_merge-CLAUDE.py` - combine several partial reads of one floppy
+
+A USB floppy drive reading an Ensoniq disk fails on the inner tracks, and it fails in a
+slightly different place each pass. Read the same disk three or four times, taking it out
+and putting it back in between, then merge: each pass gives up the blocks the others lost.
+
+    python ensoniq_merge-CLAUDE.py read1.img read2.img read3.img -o DISK.img
+
+It says where every block came from, what each pass managed on its own, which blocks are
+still missing and which files need them - so you can see whether another pass is worth it
+or the disk is done. The reader leaves a `.lost` list beside each image naming the sectors
+it could not get, and the merge uses it to tell a block that is blank on the disk from one
+the drive refused.

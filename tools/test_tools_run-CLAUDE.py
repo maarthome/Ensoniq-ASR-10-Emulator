@@ -184,6 +184,39 @@ def main():
        hurt and hurt[0][0] == "BIG SAMPLE" and hurt[0][1] == 56, hurt)
     ok("a clean read says nothing", rf.damaged_files(vol, []) == [])
 
+    # merging partial reads: each pass contributes what the others lost, and a block that
+    # is simply blank on the disk must not be counted as one the drive refused
+    mg = os.path.join(HERE, "ensoniq_merge-CLAUDE.py")
+    base = bytearray(3200 * 512)
+    base[512 + 0x26:512 + 0x28] = b"ID"
+    for b in range(3, 3200):
+        if b not in (25, 28):                        # two genuinely blank blocks
+            base[b * 512] = 0x5a
+    paths = []
+    for i, (cut, extra) in enumerate(((2944, 500), (2950, 700), (2961, 900)), 1):
+        d = bytearray(base)
+        lost = list(range(cut, 3200)) + [extra]
+        for b in lost:
+            d[b * 512:(b + 1) * 512] = bytes(512)
+        q = os.path.join(tmp, "pass%d.img" % i)
+        open(q, "wb").write(d)
+        with open(q + ".lost", "w") as f:
+            f.write("# lost\n" + "".join("%d\n" % b for b in sorted(lost)))
+        paths.append(q)
+    out = os.path.join(tmp, "merged.img")
+    r = run(mg, *(paths + ["-o", out]))
+    ok("merging recovers blocks no single pass had",
+       r.returncode == 0 and "2961 with data" in r.stdout, r.stdout[-200:])
+    ok("the blocks still missing are only the tail", "2961-3199" in r.stdout, r.stdout[-200:])
+    ok("a blank block on the disk is not called missing",
+       "25" not in r.stdout.split("still missing")[-1].split("\n")[0], r.stdout[-200:])
+    merged = open(out, "rb").read()
+    ok("every merged block matches what the passes read",
+       all(merged[b * 512:(b + 1) * 512] == base[b * 512:(b + 1) * 512]
+           for b in range(2961)))
+    r = run(mg, paths[0], "-o", out)
+    ok("one read alone is refused", r.returncode != 0, (r.stdout + r.stderr)[-80:])
+
     print("\n%s" % ("all passed" if not fails else "FAILED: " + ", ".join(fails)))
     return 1 if fails else 0
 

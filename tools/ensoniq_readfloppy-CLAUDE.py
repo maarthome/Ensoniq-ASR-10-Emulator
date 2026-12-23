@@ -244,6 +244,14 @@ def main():
         placed = [n + off for n in lost]
         print("  %d sector(s) the drive would not give, zero-filled: %s"
               % (len(lost), ranges(placed)))
+        with open(a.image + ".lost", "w") as f:    # so a later merge knows these are not
+            f.write("# sectors this read could not get, one per line. A blank block on the\n"
+                    "# disk looks exactly like a zero-filled bad one, so a merge needs this\n"
+                    "# list to tell them apart.\n")
+            for n in placed:
+                f.write("%d\n" % n)
+        print("  the list is in %s.lost, which %s uses when merging several reads"
+              % (a.image, os.path.basename(__file__).replace("readfloppy", "merge")))
         hurt = damaged_files(data, placed)
         if hurt:
             print("\n  DO NOT USE THIS IMAGE AS IT STANDS. These files run through the\n"
