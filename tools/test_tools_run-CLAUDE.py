@@ -135,6 +135,40 @@ def main():
     ok("--copy puts the library on as well", r.returncode == 0 and "wrote" in r.stdout,
        r.stdout[-120:])
 
+    # --- the floppy reader's sector retry and bad-sector reporting -------------
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "rf", os.path.join(HERE, "ensoniq_readfloppy-CLAUDE.py"))
+    rf = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rf)
+    ok("bad sectors are reported as ranges", rf.ranges([4, 5, 6, 9]) == "4-6, 9",
+       rf.ranges([4, 5, 6, 9]))
+    ok("a lone bad sector reads as itself", rf.ranges([7]) == "7")
+
+    calls = {"n": 0}
+    real_read, real_seek = os.read, os.lseek
+    def _fail():
+        raise OSError(22, "Invalid argument")
+    def flaky(fd, n):                       # refuses twice, then hands the sector over
+        calls["n"] += 1
+        if calls["n"] <= 2:
+            _fail()
+        return b"\xa5" * 512
+    try:
+        os.read, os.lseek = flaky, lambda *a: 0
+        chunk, err = rf.read_sector(3, 1024, 4)
+    finally:
+        os.read, os.lseek = real_read, real_seek
+    ok("a sector that fails twice is recovered by retrying",
+       chunk == b"\xa5" * 512 and err is None)
+
+    try:
+        os.read, os.lseek = (lambda fd, n: _fail()), (lambda *a: 0)
+        chunk, err = rf.read_sector(3, 1024, 3)
+    finally:
+        os.read, os.lseek = real_read, real_seek
+    ok("a sector that never comes back gives up cleanly", chunk is None and err is not None)
+
     print("\n%s" % ("all passed" if not fails else "FAILED: " + ", ".join(fails)))
     return 1 if fails else 0
 

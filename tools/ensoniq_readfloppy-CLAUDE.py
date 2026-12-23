@@ -35,6 +35,46 @@ def device_path(name):
     return name
 
 
+def read_sector(fd, pos, retries):
+    """One sector at pos, asked for again up to `retries` times.
+
+    A sector on a worn inner track often reads on a later attempt, but only once the head
+    has moved: a drive that has just failed hands back the same failure straight away. So
+    between attempts the head is sent to the start of the disk and back, which is the trick
+    ddrescue and friends use. Returns the bytes, or None with the last error.
+    """
+    err = None
+    for attempt in range(max(1, retries)):
+        if attempt:
+            try:                                   # move the head away and back
+                os.lseek(fd, 0, os.SEEK_SET)
+                os.read(fd, BLK)
+            except OSError:
+                pass
+            time.sleep(0.1)
+        try:
+            os.lseek(fd, pos, os.SEEK_SET)
+            chunk = os.read(fd, BLK)
+            if chunk:
+                return chunk, None
+            err = OSError("the drive gave nothing back")
+        except OSError as e:
+            err = e
+    return None, err
+
+
+def ranges(nums):
+    """[4,5,6,9] becomes "4-6, 9" - a bad-sector list is unreadable any other way."""
+    out, start = [], None
+    for i, n in enumerate(nums):
+        if start is None:
+            start = n
+        if i + 1 == len(nums) or nums[i + 1] != n + 1:
+            out.append(str(start) if start == n else "%d-%d" % (start, n))
+            start = None
+    return ", ".join(out)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Read a floppy drive into an image file.")
     ap.add_argument("drive", help="A: on Windows, /dev/fd0 on Linux")
@@ -48,6 +88,10 @@ def main():
     ap.add_argument("--give-up-after", type=int, default=8, metavar="N",
                     help="stop after N sectors in a row the drive will not give (0 to keep "
                          "trying; a drive that cannot read the format fails on every one)")
+    ap.add_argument("--retries", type=int, default=4, metavar="N",
+                    help="how many times to ask again for a sector the drive refuses "
+                         "(default 4). Between attempts the head is sent to sector 0 and "
+                         "back, which is what usually recovers a marginal inner track")
     a = ap.parse_args()
 
     path = device_path(a.drive)
@@ -65,6 +109,8 @@ def main():
     data = bytearray()
     trouble = ""
     bad = 0
+    single = False
+    lost = []
     big = max(1, a.chunk) * 1024
     big -= big % BLK or 0
     if big < BLK:
@@ -91,26 +137,34 @@ def main():
             # Where a big read fails, the same ground is covered a sector at a time, so one
             # bad sector costs one sector rather than the whole chunk.
             left = want * BLK - len(data)
-            size = min(big, left) if bad == 0 else BLK
-            try:
-                chunk = os.read(fd, size)
-            except OSError as e:
-                if size > BLK:
-                    bad = 1                       # drop to single sectors over this patch
+            if not single:
+                size = min(big, left)
+                try:
+                    os.lseek(fd, len(data), os.SEEK_SET)
+                    chunk = os.read(fd, size)
+                except OSError:
+                    single = True                 # drop to single sectors over this patch
                     continue
-                bad += 1
-                if a.give_up_after and bad >= a.give_up_after:
-                    trouble = ("the drive refused %d reads in a row, the first at sector %d: %s"
-                               % (bad, n, e))
+                if not chunk:
+                    trouble = "the drive stopped giving sectors at %d" % n
                     break
-                data += bytes(BLK)                # keep the image aligned past a bad sector
+                data += chunk
                 continue
-            if not chunk:
-                trouble = "the drive stopped giving sectors at %d" % n
+
+            chunk, err = read_sector(fd, len(data), a.retries)
+            if chunk:
+                data += chunk
+                bad = 0                           # a sector came back
+                if len(data) % big == 0:
+                    single = False                # back to big reads at the next boundary
+                continue
+            bad += 1
+            lost.append(n)
+            if a.give_up_after and bad >= a.give_up_after:
+                trouble = ("the drive refused %d sectors in a row even after %d attempts "
+                           "each, the first at sector %d: %s" % (bad, a.retries, n, err))
                 break
-            if size == BLK and bad:
-                bad = 0                           # a sector came back: try big reads again
-            data += chunk
+            data += bytes(BLK)                    # keep the image aligned past a bad sector
     except KeyboardInterrupt:
         trouble = "stopped at sector %d" % (len(data) // BLK)
     finally:
@@ -147,6 +201,10 @@ def main():
         print("  stopped early: %s" % trouble)
     if kb in SIZES:
         print("  that is the size of an %s disk" % SIZES[kb])
+    if lost:
+        off = 1 if shifted else 0
+        print("  %d sector(s) the drive would not give, zero-filled: %s"
+              % (len(lost), ranges([n + off for n in lost])))
 
     ens = len(data) > 2 * BLK and data[BLK + 0x26:BLK + 0x28] == b"ID"
     print("  Ensoniq volume: %s" % ("yes" if ens else "no - the ID mark is not at block 1"))
@@ -156,8 +214,21 @@ def main():
         print("\nIt can go straight into a drive image:\n"
               "  python ensoniq_copy-CLAUDE.py <folder holding it> <DRIVE.hd> --write")
     else:
-        print("\nThe bytes came back but they are not an Ensoniq volume, so the drive read\n"
-              "something it invented from a format it does not understand.")
+        print("\n  what came back at the first blocks:")
+        for b in range(min(3, len(data) // BLK)):
+            blk = data[b * BLK:(b + 1) * BLK]
+            marks = []
+            if blk[0x26:0x28] == b"ID":
+                marks.append("ID at 0x26 (this is the volume block, it belongs at 1)")
+            if blk[0x1C:0x1E] == b"OS":
+                marks.append("OS at 0x1c (this is the OS block, it belongs at 2)")
+            if not any(blk):
+                marks.append("all zero")
+            print("    block %d: %3d/512 bytes set%s"
+                  % (b, sum(1 for c in blk if c), "  " + "; ".join(marks) if marks else ""))
+        print("\nIf a mark above is one block early, the drive started at the disk's second\n"
+              "sector; if block 0 and 1 are zero, the drive refused them and the volume block\n"
+              "was lost. Either way the rest of the image may still be good.")
     return 0
 
 
