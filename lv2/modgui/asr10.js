@@ -338,6 +338,16 @@ function (event, funcs) {
         .on('mouseenter', function () { if (m.open >= 0 && m.open !== i) { m.open = i; render(); } })
         .appendTo(titles);
     });
+    if (m.fastDisk) {
+      $('<div class="asr10-fast"></div>')
+        .text('FAST DISK')
+        .attr('title', 'Fast disk access is on - loading is quicker, but a busy graph may xrun. Click to turn it off.')
+        .on('mousedown', function (e) {
+          e.preventDefault(); e.stopPropagation();
+          f.set_port_value('fast_disk', 0);
+        })
+        .appendTo(titles);
+    }
     icon.find('.asr10-status').text(m.status || '');
 
     var host = icon.find('.asr10-menus').empty();

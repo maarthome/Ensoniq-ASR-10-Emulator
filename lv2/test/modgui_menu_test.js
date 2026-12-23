@@ -43,6 +43,7 @@ const titles = () => icon.find('.asr10-title').map((i, e) => $(e).text()).get();
 function clickTitle(t) {
   icon.find('.asr10-title').filter((i, e) => $(e).text() === t).trigger('mousedown');
 }
+function close_menu() { $(document).trigger('mousedown'); }
 function items() { return icon.find('.asr10-menus .asr10-menu').first().children('.asr10-item'); }
 function clickItem(label) {
   const el = icon.find('.asr10-menus .asr10-item').filter((i, e) => $(e).text().indexOf(label) === 0).first();
@@ -262,6 +263,21 @@ $(document).trigger($.Event('mousemove.asr10s', { clientY: 140 }));  // 60px up
 $(document).trigger('mouseup.asr10s');
 const k = calls.filter(c => c[0] === 'port' && c[1] === 'input_level').pop();
 ok('dragging the knob up raises the input level', k && k[2] > 0.5 && k[2] <= 1, k ? k[2] : 'none');
+
+// ---- the fast disk marker
+ok('nothing is shown while fast disk access is off', icon.find('.asr10-fast').length === 0);
+ev({ type: 'change', symbol: 'fast_disk', value: 1 });
+ok('turning it on shows a marker in the bar', icon.find('.asr10-fast').length === 1);
+ok('and the Settings item is ticked',
+   (clickTitle('Settings'), icon.find('.asr10-menus .asr10-item')
+      .filter((i, e) => $(e).text().indexOf('Fast disk') >= 0).find('.asr10-check').length === 1));
+close_menu();
+calls.length = 0;
+icon.find('.asr10-fast').trigger('mousedown');
+ok('clicking the marker turns it off again',
+   calls.some(c => c[0] === 'port' && c[1] === 'fast_disk' && c[2] === 0), JSON.stringify(calls));
+ev({ type: 'change', symbol: 'fast_disk', value: 0 });
+ok('and then it is gone', icon.find('.asr10-fast').length === 0);
 
 // ---- the Power switch: held, not tapped
 const pw = icon.find('.asr10-power');

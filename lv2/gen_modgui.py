@@ -280,6 +280,17 @@ css = f""".mod-asr10 {{ position: relative; width: {PED_W}px; height: {PED_H + B
     display: inline-block; padding: 0 10px; height: {BAR}px; cursor: default;
 }}
 .mod-asr10 .asr10-title:hover, .mod-asr10 .asr10-title.open {{ background: #3f8fd0; color: #fff; }}
+/* Fast disk access is a setting worth seeing without opening a menu: it makes loading
+   quick and can xrun a busy graph, so it should not be possible to leave it on by
+   accident. Clicking it turns it off. */
+.mod-asr10 .asr10-fast {{
+    display: inline-block; margin-left: 16px; padding: 0 8px; height: {BAR - 8}px;
+    line-height: {BAR - 8}px; margin-top: 4px; vertical-align: top;
+    border: 1px solid #a8761a; border-radius: 3px;
+    background: #4a3410; color: #ffc020; font-size: 10px; letter-spacing: .6px;
+    cursor: pointer; pointer-events: auto;
+}}
+.mod-asr10 .asr10-fast:hover {{ background: #6a4a16; color: #ffdd77; }}
 .mod-asr10 .asr10-status {{
     position: absolute; right: 10px; top: 0; max-width: 46%; overflow: hidden;
     text-overflow: ellipsis; white-space: nowrap; color: #93d2f5; z-index: 2; pointer-events: none;
@@ -738,6 +749,16 @@ function (event, funcs) {
         .on('mouseenter', function () { if (m.open >= 0 && m.open !== i) { m.open = i; render(); } })
         .appendTo(titles);
     });
+    if (m.fastDisk) {
+      $('<div class="asr10-fast"></div>')
+        .text('FAST DISK')
+        .attr('title', 'Fast disk access is on - loading is quicker, but a busy graph may xrun. Click to turn it off.')
+        .on('mousedown', function (e) {
+          e.preventDefault(); e.stopPropagation();
+          f.set_port_value('fast_disk', 0);
+        })
+        .appendTo(titles);
+    }
     icon.find('.asr10-status').text(m.status || '');
 
     var host = icon.find('.asr10-menus').empty();
