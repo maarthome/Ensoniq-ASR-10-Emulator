@@ -57,20 +57,37 @@ def fib(data, track, fib_len):
     if off + fib_len > len(data):
         return None
     b = data[off:off + fib_len]
-    label = "".join(chr(b[3 + 2 * i]) if 32 <= b[3 + 2 * i] < 127 else " " for i in range(7)).strip()
+    # 0xff marks a field as unset. A track that was never filled in still holds whatever was
+    # in those bytes before, so reading it as a reference invents a disk that is not wanted.
+    unset = b[2] == 0xFF or b[3] == 0xFF
+    label = "".join(chr(b[3 + 2 * i]) if 32 <= b[3 + 2 * i] < 127 else " "
+                    for i in range(7)).strip()
     depth = 12 if fib_len == 28 else 6
+    # The machine knows where a path ends by walking it: every entry but the last is a
+    # directory. So nothing marks the end in the file, and what follows the real entries is
+    # whatever was there before - 0xff in one bank, 0xf4 in another. A directory holds 39
+    # entries, so any number above that is not a slot and the path has already ended.
     path = []
     for i in range(depth):
         n = b[4 + 2 * i]
-        if n == 0:
+        if n == 0 or n > ec.DIR_ENTRIES:
             break
         path.append(n)
-    return {"raw": b, "flags": b[0], "copy": bool(b[0] & 0x80),
-            "device": b[2], "label": label, "path": path}
+    return {"raw": b, "flags": b[0], "copy": bool(b[0] & 0x80), "unset": unset,
+            "device": b[2], "label": "" if unset else label,
+            "path": [] if unset else path}
 
 
 def device_text(d):
-    return "floppy" if d == 0 else "SCSI device %d" % (d - 1)
+    """Device 0 is the floppy drive; 1 to 8 are SCSI IDs 0 to 7. Confirmed against a bank
+    that references its own drive by that drive's label and ID."""
+    if d == 0xFF:
+        return "not set"
+    if d == 0:
+        return "floppy"
+    if 1 <= d <= 8:
+        return "SCSI %d" % (d - 1)
+    return "device %d" % d
 
 
 def read_file(vol, entry):
@@ -100,6 +117,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("image")
     ap.add_argument("--raw", action="store_true", help="also print each block's bytes")
+    ap.add_argument("--floppies", help="a floppy folder: say which wanted disks are in it")
     a = ap.parse_args()
     a.image = os.path.expanduser(a.image)
 
@@ -120,6 +138,7 @@ def main():
         print("bank %s   (%s, at path %s)"
               % (b["name"], ec.type_name(b["type"]), ".".join(str(n) for n in b["at"])))
         data = b"".join(vol.rb(x) for x in vol.follow(b["first"], b["length"]))
+        needs = {}
         kind, fib_len = machine(data)
         mask = data[0x20] if len(data) > 0x20 else 0
         print("    made by %s, tracks in use 0x%02X" % (kind, mask))
@@ -130,8 +149,10 @@ def main():
             f = fib(data, t, fib_len)
             if f is None:
                 break
-            used = (mask >> t) & 1
-            if not used and not f["label"] and not f["path"]:
+            if not (mask >> t) & 1:             # the bank does not use this track
+                continue
+            if f["unset"]:
+                print("    track %d  (no reference set)" % (t + 1))
                 continue
             print("    track %d  %-14s %-16s path %s%s"
                   % (t + 1, f["label"] or "-", device_text(f["device"]),
@@ -141,11 +162,38 @@ def main():
                 print("             %s" % " ".join("%02x" % c for c in f["raw"]))
             if f["label"]:
                 wanted.setdefault(f["label"], set()).add(device_text(f["device"]))
+                needs.setdefault((f["label"], device_text(f["device"])), []).append(t + 1)
+        if len(needs) > 1:
+            print("    this bank needs %d disks:" % len(needs))
+            for (label, dev), tracks in sorted(needs.items()):
+                print("        %-10s %-10s for track%s %s"
+                      % (label, dev, "" if len(tracks) == 1 else "s",
+                         ", ".join(str(t) for t in tracks)))
         print()
 
     print("the disks these banks ask for:")
+    have = {}
+    if a.floppies:
+        for n in sorted(os.listdir(os.path.expanduser(a.floppies))):
+            if os.path.splitext(n)[1].lower() not in ec.RAW_EXT:
+                continue
+            fl = ec.Volume(os.path.join(os.path.expanduser(a.floppies), n))
+            if fl.is_ensoniq():
+                have.setdefault(fl.label(), []).append(n)
+            fl.close()
     for label in sorted(wanted):
-        print("    %-10s %s" % (label, ", ".join(sorted(wanted[label]))))
+        where = ", ".join(sorted(wanted[label]))
+        if not a.floppies:
+            print("    %-10s %s" % (label, where))
+        elif label in have:
+            print("    %-10s %-22s in the folder as %s" % (label, where, ", ".join(have[label])))
+        else:
+            print("    %-10s %-22s NOT in the folder" % (label, where))
+    if a.floppies:
+        missing = [l for l in wanted if l not in have]
+        print("\n%d of %d wanted disks are in %s%s"
+              % (len(wanted) - len(missing), len(wanted), a.floppies,
+                 "" if not missing else "; missing: " + ", ".join(sorted(missing))))
     return 0
 
 

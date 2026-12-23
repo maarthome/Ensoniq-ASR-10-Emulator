@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Checks the bank reader against real bytes: the file information blocks of JAZZ BANK and
+PIANO BANK 1 as they are on an ASR-10 drive, copied from a dump of that drive.
+
+    python3 tools/test_ensoniq_bank-CLAUDE.py
+"""
+import importlib.util
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location("eb", os.path.join(HERE, "ensoniq_bank-CLAUDE.py"))
+eb = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(eb)
+
+fails = []
+
+
+def ok(what, cond, extra=""):
+    print("  %s  %s%s" % ("PASS" if cond else "FAIL", what, "" if cond else "   <- " + str(extra)))
+    if not cond:
+        fails.append(what)
+
+
+def H(s):
+    return bytes(int(x, 16) for x in s.split())
+
+
+# JAZZ BANK, the one at the drive's root: four tracks in use, the other four never filled in
+JAZZ_MASK = 0x0F
+JAZZ = [
+    H("02 ff 02 4c 02 54 04 42 01 50 00 48 00 41 00 54 00 00 00 00 00 00 00 00 00 00 00 00"),
+    H("00 ff 00 20 03 41 0c 44 01 2d f4 30 00 30 f4 35 11 50 0f 53 01 20 f4 30 00 30 f4 34"),
+    H("00 ff 00 20 04 41 00 44 00 2d 00 30 00 30 00 35 00 00 00 00 00 00 00 00 00 00 00 00"),
+    H("00 ff 00 20 05 41 00 44 00 2d 00 30 00 30 00 35 00 00 00 00 00 00 00 00 00 00 00 00"),
+    H("7f ff ff ff 11 50 0f 53 01 20 f4 30 00 30 f4 34 00 00 00 00 00 00 00 00 00 00 00 00"),
+    H("7f ff ff ff 11 50 0c 53 01 20 f4 30 00 30 f4 34 11 50 0f 53 01 20 f4 30 00 30 f4 34"),
+    H("7f ff ff ff 11 50 0f 53 01 20 f4 30 00 30 f4 34 00 00 00 00 00 00 00 00 00 00 00 00"),
+    H("7f ff ff ff 11 50 09 53 01 20 f4 30 00 30 f4 34 00 00 00 00 00 00 00 00 00 00 00 00"),
+]
+
+# the other JAZZ BANK, which references the drive it is itself on, by that drive's own label
+SELF = H("01 ff 07 44 02 49 01 53 01 4b f4 30 00 30 f4 30 00 00 00 00 00 00 00 00 00 00 00 00")
+
+# AUDIO BANK 1 off a CD-ROM: a clean reference to the CD's own label
+CD = H("01 ff 05 43 0b 44 04 52 01 2d ff 30 ff 30 ff 33 00 00 02 00 00 00 02 00 00 00 06 00")
+
+
+def bank(mask, fibs):
+    """A bank file built around given blocks, so the reader sees them as it would on a disk."""
+    d = bytearray(0x22 + 28 * 8)
+    d[4:8] = (0x0000C034).to_bytes(4, "little")
+    d[0x20] = mask
+    for i, f in enumerate(fibs):
+        d[0x22 + i * 28: 0x22 + (i + 1) * 28] = f
+    return bytes(d)
+
+
+def main():
+    print("the machine that wrote it")
+    kind, flen = eb.machine(bank(JAZZ_MASK, JAZZ))
+    ok("an ASR-10 bank is recognised by its machine ID", kind == eb.ASR, kind)
+    ok("and its blocks are 28 bytes", flen == 28, flen)
+
+    print("\nJAZZ BANK, the tracks it uses")
+    d = bank(JAZZ_MASK, JAZZ)
+    t1 = eb.fib(d, 0, 28)
+    ok("track 1 reads the label LTBPHAT", t1["label"] == "LTBPHAT", t1["label"])
+    ok("track 1 is on a SCSI device, not the floppy", t1["device"] == 2, t1["device"])
+    ok("track 1 names SCSI 1", eb.device_text(t1["device"]) == "SCSI 1",
+       eb.device_text(t1["device"]))
+    ok("track 1 has the path 2.4.1", t1["path"] == [2, 4, 1], t1["path"])
+
+    t2 = eb.fib(d, 1, 28)
+    ok("track 2 reads the label AD-005", t2["label"] == "AD-005", t2["label"])
+    ok("track 2 is on the floppy drive - why the machine asks for a disk",
+       eb.device_text(t2["device"]) == "floppy", eb.device_text(t2["device"]))
+    ok("track 2's path stops at the 0xf4 padding, giving 3.12.1",
+       t2["path"] == [3, 12, 1], t2["path"])
+    ok("a file number above 39 cannot be a directory slot, so it ends the path",
+       eb.fib(bank(0x0F, [H("00 ff 00 20 03 41 28 44 00 2d 00 30 00 30 00 35"
+                            " 00 00 00 00 00 00 00 00 00 00 00 00")]), 0, 28)["path"] == [3],
+       "40 was taken as a slot")
+
+    t4 = eb.fib(d, 3, 28)
+    ok("track 4 is the same disk by a shorter path", t4["label"] == "AD-005" and t4["path"] == [5],
+       "%s %s" % (t4["label"], t4["path"]))
+
+    print("\nthe four tracks it does not use")
+    for t in (4, 5, 6, 7):
+        f = eb.fib(d, t, 28)
+        ok("track %d is marked unset rather than read as a disk" % (t + 1), f["unset"],
+           "label %r device %d" % (f["label"], f["device"]))
+        ok("track %d yields no label" % (t + 1), f["label"] == "", f["label"])
+        ok("track %d yields no path" % (t + 1), f["path"] == [], f["path"])
+    ok("0xff is not reported as SCSI device 254", eb.device_text(0xFF) == "not set",
+       eb.device_text(0xFF))
+
+    print("\na bank that references its own drive")
+    s = eb.fib(bank(0x0F, [SELF]), 0, 28)
+    ok("it reads the drive's own label, DISK000", s["label"] == "DISK000", s["label"])
+    ok("device 7 is SCSI 6, so device is the SCSI ID plus one",
+       s["device"] == 7 and eb.device_text(7) == "SCSI 6", eb.device_text(s["device"]))
+    ok("its path is 2.1.1", s["path"] == [2, 1, 1], s["path"])
+
+    print("\na CD-ROM's own bank")
+    c = eb.fib(bank(0xFF, [CD]), 0, 28)
+    ok("it reads the CD's label, CDR-003", c["label"] == "CDR-003", c["label"])
+    ok("on SCSI 4", eb.device_text(c["device"]) == "SCSI 4", eb.device_text(c["device"]))
+    ok("with the path 11.4.1", c["path"] == [11, 4, 1], c["path"])
+
+    print("\n%s" % ("all passed" if not fails else "FAILED: " + ", ".join(fails)))
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
