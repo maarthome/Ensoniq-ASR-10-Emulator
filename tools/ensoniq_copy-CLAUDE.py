@@ -240,6 +240,47 @@ def contiguous_from(blocks):
     return n
 
 
+def all_files(fl, dir_first=ROOT_BLOCK, path=(), depth=0):
+    """Every file on a volume, with the directory path it sits in."""
+    out = []
+    if depth > 8:
+        return out
+    for i, e in enumerate(fl.dir_entries(dir_first)):
+        kind = e[1]
+        if kind in (T_FREE, T_PARENT):
+            continue
+        name = shown(e[2:14])
+        if kind == T_DIR:
+            out += all_files(fl, be(e[18:22]), path + (name,), depth + 1)
+        elif name:
+            out.append({"name": name, "type": kind, "index": e[22],
+                        "length": be(e[14:16]), "dir": "/".join(path)})
+    return out
+
+
+def multi_part_sets(images):
+    """Instruments saved in parts across disks. The parts share a name and a type and differ
+    in the file number at byte 22, the multi-file index, so they group on (name, type)."""
+    groups = {}
+    for p in images:
+        fl = Volume(p)
+        if not fl.is_ensoniq():
+            fl.close()
+            continue
+        label = fl.label() or os.path.basename(p)
+        for f in all_files(fl):
+            groups.setdefault((f["name"], f["type"]), []).append(
+                {"disk": label, "image": os.path.basename(p), **f})
+        fl.close()
+    split = {}
+    for key, parts in groups.items():
+        disks = {q["disk"] for q in parts}
+        indexes = {q["index"] for q in parts}
+        if len(disks) > 1 or (len(indexes) > 1) or (len(parts) == 1 and parts[0]["index"] > 1):
+            split[key] = sorted(parts, key=lambda q: (q["index"], q["disk"]))
+    return split
+
+
 def floppy_files(fl):
     """The real files in a floppy's root directory: not free, not the parent pointer."""
     out = []
@@ -353,6 +394,20 @@ def main():
             extra = ", %d file(s)" % len(inner)
         print("    %-12s %-10s %4d blocks at %d%s" % (name, type_name(kind), length, first, extra))
     print("    %d of %d directory slots free\n" % (slots_free, DIR_ENTRIES))
+
+    # An instrument too big for one disk is saved in parts, the parts sharing a name and a
+    # type and differing in the multi-file index. Copying each floppy into a directory of its
+    # own puts the parts in different directories, so they are named here before anything is
+    # written.
+    split = multi_part_sets(imgs)
+    if split:
+        print("instruments in parts across disks:")
+        for (name, kind), parts in sorted(split.items()):
+            print("    %-12s %-11s %s" % (name, type_name(kind),
+                  ", ".join("%s part %d%s" % (q["disk"], q["index"],
+                                              " in " + q["dir"] if q["dir"] else "")
+                            for q in parts)))
+        print("    these would land in separate directories, one per floppy\n")
 
     taken = hd.names_in(ROOT_BLOCK)
     free_before = hd.free_blocks()
