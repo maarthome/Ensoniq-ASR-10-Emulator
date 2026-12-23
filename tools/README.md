@@ -5,6 +5,20 @@ Host-side tools for Ensoniq volumes. Both read the published layout (Gary Gieble
 39 entries of 26 bytes at blocks 3-4, and a block allocation table of 3-byte entries
 from block 5, `ceil(total_blocks / 170)` blocks long.
 
+## make-asr10-drive-CLAUDE.py
+
+Makes a drive in one step, asking for the name and the size. Takes the floppy folder to
+take the OS from and the folder to write the drive into. Runs on Windows as well as the
+Pi.
+
+    python make-asr10-drive-CLAUDE.py D:\floppies D:\scsi
+    python make-asr10-drive-CLAUDE.py FLOPPIES SCSI --name NEWDRIVE --mb 150 --copy
+
+Give no folders and the plug-in's own are looked for. `--copy` puts the whole floppy
+library on once the drive is made. The OS always goes on, and it has to be there before
+the library: the ASR-10's COPY OS TO SCSI DRIVE takes root slot 0 and overwrites whatever
+directory is in it.
+
 ## ensoniq_mkdrive-CLAUDE.py
 
 Makes a formatted drive image, optionally with the OS on it.

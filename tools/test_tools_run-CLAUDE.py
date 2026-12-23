@@ -109,25 +109,31 @@ def main():
        first and first[0][1])
     pv.close()
 
-    print("\nthe shell script")
-    sh = os.path.join(HERE, "make-asr10-drive-CLAUDE.sh")
-    r = subprocess.run(["bash", "-n", sh], capture_output=True, text=True)
-    ok("it parses", r.returncode == 0, r.stderr.strip())
-    r = subprocess.run(["bash", sh, "-?"], capture_output=True, text=True)
-    ok("-? explains itself", r.returncode == 0 and "SIZE_MB" in r.stdout, r.stdout[:80])
-    r = subprocess.run(["bash", sh, "--bundle", bundle, "FROMSH", "50"],
-                       capture_output=True, text=True)
-    ok("it makes a drive with the OS on it",
-       r.returncode == 0 and os.path.exists(os.path.join(bundle, "scsi", "FROMSH.hd")),
+    print("\nthe drive-making script")
+    sh = os.path.join(HERE, "make-asr10-drive-CLAUDE.py")
+    r = run(sh, "--help")
+    ok("-h explains itself", r.returncode == 0 and "floppies" in r.stdout, r.stdout[:80])
+    r = run(sh, fp, os.path.join(bundle, "scsi"), "--name", "FROMPY", "--mb", "50")
+    ok("it makes a drive with the OS on it, given both folders",
+       r.returncode == 0 and os.path.exists(os.path.join(bundle, "scsi", "FROMPY.hd")),
        (r.stderr or r.stdout).strip()[-120:])
-    ok("naming it without an extension gives a .hd", "FROMSH.hd" in r.stdout, r.stdout[-120:])
-    r = subprocess.run(["bash", sh, "--bundle", bundle, "FROMSH", "50"],
-                       capture_output=True, text=True)
-    ok("and it will not overwrite one that exists",
+    ok("naming it without an extension gives a .hd", "FROMPY.hd" in r.stdout, r.stdout[-120:])
+    pv2 = ec.Volume(os.path.join(bundle, "scsi", "FROMPY.hd"))
+    ok("and the OS is in its root",
+       any(e[1] == 32 for e in pv2.dir_entries(ec.ROOT_BLOCK)))
+    pv2.close()
+    r = run(sh, fp, os.path.join(bundle, "scsi"), "--name", "FROMPY", "--mb", "50")
+    ok("it will not overwrite one that exists",
        r.returncode != 0 and "already exists" in (r.stdout + r.stderr))
-    r = subprocess.run(["bash", sh, "--bundle", bundle, "TOOSMALL", "10"],
-                       capture_output=True, text=True)
-    ok("a size below 50 MB is refused", r.returncode != 0, r.stdout[-80:])
+    r = run(sh, fp, os.path.join(bundle, "scsi"), "--name", "TINY", "--mb", "10")
+    ok("a size below 50 MB is refused", r.returncode != 0, (r.stdout + r.stderr)[-80:])
+    r = run(sh, os.path.join(tmp, "nope"), os.path.join(bundle, "scsi"),
+            "--name", "X", "--mb", "50")
+    ok("a floppy folder that is not there is reported", r.returncode != 0,
+       (r.stdout + r.stderr)[-80:])
+    r = run(sh, fp, os.path.join(bundle, "scsi"), "--name", "WITHLIB", "--mb", "50", "--copy")
+    ok("--copy puts the library on as well", r.returncode == 0 and "wrote" in r.stdout,
+       r.stdout[-120:])
 
     print("\n%s" % ("all passed" if not fails else "FAILED: " + ", ".join(fails)))
     return 1 if fails else 0
