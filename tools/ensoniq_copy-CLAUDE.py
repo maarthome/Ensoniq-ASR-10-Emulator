@@ -416,20 +416,19 @@ def copy_floppy(fl, hd, dirname, do_write, log):
 
 
 def join_parts(hd, log, do_write):
-    """Puts the parts of a split file in one directory.
+    """Joins the parts of a split file into one.
 
-    An instrument too big for a disk is saved in parts, one per disk, and on floppies the
-    machine asks for the next disk. Copied a disk at a time the parts land in different
-    directories, where there is no swapping to do and nothing to find the rest by, so they
-    are gathered into the directory of the first part. Only the directory entries move; the
-    blocks stay where they are.
+    An instrument too big for a disk is saved in parts, one per disk, and the machine asks
+    for the next disk as it loads. Only the first part carries a header - the name, as
+    16-bit characters, and the rest of it; a later part is the continuation of the data with
+    nothing in front of it. A drive has room for the whole thing, which is what the machine
+    would have written had it been saved to one, so the parts are chained into a single file
+    under the first part's entry: its length becomes the total, its file number goes back to
+    0, and the later parts' directory entries go. No data moves - only the chain.
 
-    This changes the file numbers in both directories, so it is done before anything reads
-    them - a bank relinked first would be left pointing at the wrong numbers."""
-    dirs = []                                   # (name, first block)
-    for e in hd.dir_entries(ROOT_BLOCK):
-        if e[1] == T_DIR:
-            dirs.append((shown(e[2:14]), be(e[18:22])))
+    Done during the copy, because it changes the file numbers that a relinked bank uses."""
+    dirs = [(shown(e[2:14]), be(e[18:22]))
+            for e in hd.dir_entries(ROOT_BLOCK) if e[1] == T_DIR]
     groups = {}
     for dname, dblock in dirs:
         for i, e in enumerate(hd.dir_entries(dblock)):
@@ -439,33 +438,39 @@ def join_parts(hd, log, do_write):
             if not name:
                 continue
             groups.setdefault((name, e[1]), []).append(
-                {"dir": dname, "block": dblock, "slot": i, "index": e[22], "entry": bytes(e)})
+                {"dir": dname, "block": dblock, "slot": i, "index": e[22],
+                 "entry": bytes(e), "first": be(e[18:22]), "length": be(e[14:16])})
 
-    moved = 0
+    joined = 0
     for (name, kind), parts in sorted(groups.items()):
         if len({q["index"] for q in parts}) < 2 or max(q["index"] for q in parts) == 0:
             continue                            # not a split file
         parts.sort(key=lambda q: q["index"])
-        home = parts[0]
-        strays = [q for q in parts[1:] if q["block"] != home["block"]]
-        if not strays:
-            continue
-        log("    %-12s %-11s part %d is in %s; %s"
-            % (name, type_name(kind), home["index"], home["dir"],
-               ", ".join("part %d from %s" % (q["index"], q["dir"]) for q in strays)))
+        head, rest = parts[0], parts[1:]
+        total = sum(q["length"] for q in parts)
+        log("    %-12s %-11s %s  ->  one file of %d blocks in %s"
+            % (name, type_name(kind),
+               " + ".join("part %d on %s (%d)" % (q["index"], q["dir"], q["length"])
+                          for q in parts), total, head["dir"]))
         if not do_write:
-            moved += len(strays)
+            joined += 1
             continue
-        for q in strays:
-            slot = hd.free_slot(home["block"])
-            if slot is None:
-                log("      ! %s has no room for part %d, left where it is"
-                    % (home["dir"], q["index"]))
+        chain = hd.follow(head["first"], head["length"])
+        for q in rest:
+            nxt = hd.follow(q["first"], q["length"])
+            if not nxt:
+                log("      ! part %d has no blocks, left alone" % q["index"])
                 continue
-            hd.put_entry(home["block"], slot, q["entry"])
-            hd.put_entry(q["block"], q["slot"], bytes(ENT))      # gone from the old directory
-            moved += 1
-    return moved
+            hd.set_fat(chain[-1], nxt[0])       # the first part runs straight into the next
+            chain += nxt
+        hd.flush_fat()
+        e = bytearray(moved_entry(head["entry"], len(chain), contiguous_from(chain), chain[0]))
+        e[22] = 0                               # one file now, not a part of one
+        hd.put_entry(head["block"], head["slot"], bytes(e))
+        for q in rest:
+            hd.put_entry(q["block"], q["slot"], bytes(ENT))
+        joined += 1
+    return joined
 
 
 def main():
@@ -475,8 +480,8 @@ def main():
     ap.add_argument("--write", action="store_true",
                     help="actually write; without it the plan is printed and nothing changes")
     ap.add_argument("--no-join-parts", action="store_true",
-                    help="leave the parts of a split file in the directory of the disk each "
-                         "came from; by default they are gathered into the first part's")
+                    help="keep the parts of a split file as they were, one per disk's "
+                         "directory; by default they are joined into one file")
     ap.add_argument("--again", action="store_true",
                     help="copy a floppy the drive already holds, under a new name; without "
                          "this such a floppy is skipped so each lands once")
@@ -528,8 +533,8 @@ def main():
         for (name, kind), parts in sorted(split.items()):
             print("    %-12s %-11s %s" % (name, type_name(kind),
                   ", ".join("%s part %d" % (q["disk"], q["index"]) for q in parts)))
-        print("    their parts are put in the first part's directory, where the machine can\n"
-              "    find them without a disk to swap (--no-join-parts to leave them apart)")
+        print("    their parts are joined into one file, as the machine would have written it\n"
+              "    to a drive (--no-join-parts to keep them as parts)")
     if dupes:
         print("%sthe same file on more than one disk - copies, not parts:"
               % ("\n" if split else ""))
@@ -583,8 +588,8 @@ def main():
     if not a.no_join_parts:
         gathered = join_parts(hd, print, a.write)
         if gathered:
-            print("\n%s %d part%s of a split file into the first part's directory"
-                  % ("gathered" if a.write else "would gather", gathered,
+            print("\n%s %d split file%s into one"
+                  % ("joined" if a.write else "would join", gathered,
                      "" if gathered == 1 else "s"))
 
     print("\n%s %d blocks across %d floppies%s"

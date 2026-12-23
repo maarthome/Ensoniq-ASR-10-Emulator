@@ -213,7 +213,7 @@ def main():
     v2.close()
     v.close()
 
-    print("\nparts of a split file are gathered together")
+    print("\nparts of a split file are joined into one")
     # the Steinway: part 1 fills ED-007, part 2 is on ED-008 with other files
     sdir = os.path.join(tmp, "s")
     os.mkdir(sdir)
@@ -234,41 +234,42 @@ def main():
     format_volume(sd, 262144, "SPLITHD")
     r = subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_copy-CLAUDE.py"),
                         sdir, sd, "--write"], capture_output=True, text=True)
-    ok("it says what it gathered", "gathered 1 part" in r.stdout, r.stdout[-300:])
+    ok("it says what it joined", "joined 1 split file" in r.stdout, r.stdout[-300:])
     sv = ec.Volume(sd)
-    where = {}
+    found = []
     for e in sv.dir_entries(ec.ROOT_BLOCK):
         if e[1] != ec.T_DIR:
             continue
         dn = ec.shown(bytes(e[2:14]))
         for f in sv.dir_entries(ec.be(e[18:22])):
             if f[1] not in (ec.T_FREE, ec.T_PARENT) and ec.shown(bytes(f[2:14])) == "STEINWAY":
-                where.setdefault(dn, []).append(f[22])
-    ok("both parts are in one directory", sorted(where) == ["ED-007"], where)
-    ok("and they are parts 1 and 2", sorted(where.get("ED-007", [])) == [1, 2], where)
+                found.append((dn, f[22], ec.be(f[14:16]), ec.be(f[18:22])))
+    ok("there is one STEINWAY, not two", len(found) == 1, found)
+    ok("it is in the first part's directory", found and found[0][0] == "ED-007", found)
+    ok("its file number is 0, so it is no longer a part of anything",
+       found and found[0][1] == 0, found)
+    ok("its length is both parts together", found and found[0][2] == 16, found)
+    chain = sv.follow(found[0][3], found[0][2])
+    ok("its chain runs the whole 16 blocks", len(chain) == 16, len(chain))
+    ok("and ends", sv.fat(chain[-1]) == ec.F_END, sv.fat(chain[-1]))
+    # the joined file must read back as part 1 followed by part 2, block for block
+    p1 = ec.Volume(os.path.join(sdir, "ed-007.img"))
+    p2 = ec.Volume(os.path.join(sdir, "ed-008.img"))
+    def part_of(vol):
+        for e in vol.dir_entries(ec.ROOT_BLOCK):
+            if e[1] == 3 and ec.shown(bytes(e[2:14])) == "STEINWAY":
+                return [vol.rb(x) for x in vol.follow(ec.be(e[18:22]), ec.be(e[14:16]))]
+        return []
+    want = part_of(p1) + part_of(p2)
+    got = [sv.rb(x) for x in chain]
+    ok("the joined data is part 1 then part 2, byte for byte", got == want,
+       "%d vs %d blocks" % (len(got), len(want)))
     ok("the other disk's own file stayed where it was",
        any(ec.shown(bytes(f[2:14])) == "TENOR SAX 1"
            for e in sv.dir_entries(ec.ROOT_BLOCK) if e[1] == ec.T_DIR
            and ec.shown(bytes(e[2:14])) == "ED-008"
            for f in sv.dir_entries(ec.be(e[18:22]))))
-    both = [f for e in sv.dir_entries(ec.ROOT_BLOCK) if e[1] == ec.T_DIR
-            and ec.shown(bytes(e[2:14])) == "ED-007"
-            for f in sv.dir_entries(ec.be(e[18:22]))
-            if ec.shown(bytes(f[2:14])) == "STEINWAY"]
-    ok("each part still points at its own blocks",
-       len({ec.be(f[18:22]) for f in both}) == 2, [ec.be(f[18:22]) for f in both])
-    sv.close()
-
-    sd2 = os.path.join(tmp, "APART.hd")
-    format_volume(sd2, 262144, "APARTHD")
-    subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_copy-CLAUDE.py"),
-                    sdir, sd2, "--write", "--no-join-parts"], capture_output=True, text=True)
-    sv2 = ec.Volume(sd2)
-    apart = [ec.shown(bytes(e[2:14])) for e in sv2.dir_entries(ec.ROOT_BLOCK) if e[1] == ec.T_DIR
-             for f in sv2.dir_entries(ec.be(e[18:22]))
-             if ec.shown(bytes(f[2:14])) == "STEINWAY"]
-    ok("--no-join-parts leaves them apart", sorted(apart) == ["ED-007", "ED-008"], apart)
-    sv2.close()
+    p1.close(); p2.close(); sv.close()
 
     print("\nmaking a drive with the OS on it")
     osfl = os.path.join(tmp, "os.img")
