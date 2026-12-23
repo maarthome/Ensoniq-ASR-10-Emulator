@@ -115,6 +115,12 @@ html.append(f'    <div class="asr10-knob" data-port="input_level" title="input l
             f'style="left:{pct(_in["cx"] - _in["r"], IW)}%;top:{pct(_in["cy"] - _in["r"], IH)}%;'
             f'width:{pct(2 * _in["r"], IW)}%;height:{pct(2 * _in["r"], IH)}%"></div>')
 
+_pw = G["power"]
+html.append(f'    <div class="asr10-btn asr10-power" data-hold="reset" '
+            f'title="power - hold 1s to restart, so the OS rescans the SCSI bus" '
+            f'style="left:{pct(_pw["x"],IW)}%;top:{pct(_pw["y"],IH)}%;'
+            f'width:{pct(_pw["w"],IW)}%;height:{pct(_pw["h"],IH)}%"></div>')
+
 e = G["eject"]
 html.append(f'    <div class="asr10-btn" data-command="eject" title="eject" '
             f'style="left:{pct(e["x"],IW)}%;top:{pct(e["y"],IH)}%;'
@@ -639,15 +645,27 @@ function (event, funcs) {
       var code = el.attr('data-code');
       var once = el.attr('data-command');
 
+      var hold = el.attr('data-hold');
+      var timer = null;
       var up = function () {
         $(document).off('mouseup.asr10 touchend.asr10');
         el.removeClass('held');
+        if (timer) { clearTimeout(timer); timer = null; }
         if (code != null) MENU.cmd(st.funcs, 'btn:' + code + ':0');
       };
       var down = function (e) {
         e.preventDefault();
         el.addClass('held');
-        if (once != null)      MENU.cmd(st.funcs, once);
+        if (hold != null) {
+          // the real panel wants the switch held; a tap must not restart the machine
+          timer = setTimeout(function () {
+            timer = null;
+            MENU.cmd(st.funcs, hold);
+            m.status = 'Restarting - the OS will look at the SCSI bus again';
+            render();
+          }, 1000);
+        }
+        else if (once != null) MENU.cmd(st.funcs, once);
         else if (code != null) MENU.cmd(st.funcs, 'btn:' + code + ':1');
         $(document).on('mouseup.asr10 touchend.asr10', up);
       };

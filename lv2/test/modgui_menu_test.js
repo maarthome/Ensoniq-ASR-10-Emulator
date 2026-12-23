@@ -34,6 +34,7 @@ const data = {};
 const ev = (e) => plugin(Object.assign({ icon, data, settings: $('<div>') }, e), funcs);
 
 let fails = 0;
+(async () => {
 function ok(name, cond, extra) {
   console.log((cond ? '  PASS  ' : '  FAIL  ') + name + (cond ? '' : '   <- ' + extra));
   if (!cond) fails++;
@@ -262,10 +263,25 @@ $(document).trigger('mouseup.asr10s');
 const k = calls.filter(c => c[0] === 'port' && c[1] === 'input_level').pop();
 ok('dragging the knob up raises the input level', k && k[2] > 0.5 && k[2] <= 1, k ? k[2] : 'none');
 
+// ---- the Power switch: held, not tapped
+const pw = icon.find('.asr10-power');
+ok('the panel has a Power switch', pw.length === 1);
+calls.length = 0;
+pw.trigger('mousedown'); $(document).trigger('mouseup');     // a tap
+ok('a tap does not restart the machine',
+   !calls.some(c => c[1] === 'command' && c[2].indexOf('reset|') === 0), JSON.stringify(calls));
+calls.length = 0;
+pw.trigger('mousedown');
+await new Promise(r => setTimeout(r, 1150));
+ok('holding it a second does',
+   calls.some(c => c[1] === 'command' && c[2].indexOf('reset|') === 0), JSON.stringify(calls));
+$(document).trigger('mouseup');
+
 // ---- status line
 ev({ type: 'change', uri: 'x#status', value: 'Saved slot 3' });
 ok('the status line shows what the plug-in reported',
    icon.find('.asr10-status').text() === 'Saved slot 3', icon.find('.asr10-status').text());
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
-process.exit(fails ? 1 : 0);
+  process.exit(fails ? 1 : 0);
+})();

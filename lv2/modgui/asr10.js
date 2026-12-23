@@ -245,15 +245,27 @@ function (event, funcs) {
       var code = el.attr('data-code');
       var once = el.attr('data-command');
 
+      var hold = el.attr('data-hold');
+      var timer = null;
       var up = function () {
         $(document).off('mouseup.asr10 touchend.asr10');
         el.removeClass('held');
+        if (timer) { clearTimeout(timer); timer = null; }
         if (code != null) MENU.cmd(st.funcs, 'btn:' + code + ':0');
       };
       var down = function (e) {
         e.preventDefault();
         el.addClass('held');
-        if (once != null)      MENU.cmd(st.funcs, once);
+        if (hold != null) {
+          // the real panel wants the switch held; a tap must not restart the machine
+          timer = setTimeout(function () {
+            timer = null;
+            MENU.cmd(st.funcs, hold);
+            m.status = 'Restarting - the OS will look at the SCSI bus again';
+            render();
+          }, 1000);
+        }
+        else if (once != null) MENU.cmd(st.funcs, once);
         else if (code != null) MENU.cmd(st.funcs, 'btn:' + code + ':1');
         $(document).on('mouseup.asr10 touchend.asr10', up);
       };
