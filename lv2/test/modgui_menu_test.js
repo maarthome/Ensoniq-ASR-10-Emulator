@@ -263,6 +263,12 @@ $(document).trigger($.Event('mousemove.asr10s', { clientY: 140 }));  // 60px up
 $(document).trigger('mouseup.asr10s');
 const k = calls.filter(c => c[0] === 'port' && c[1] === 'input_level').pop();
 ok('dragging the knob up raises the input level', k && k[2] > 0.5 && k[2] <= 1, k ? k[2] : 'none');
+ok('the knob has a pointer again', knob.find('.asr10-pointer').length === 1);
+ev({ type: 'change', symbol: 'input_level', value: 0 });
+const lo = knob.find('.asr10-pointer').css('transform');
+ev({ type: 'change', symbol: 'input_level', value: 1 });
+const hi = knob.find('.asr10-pointer').css('transform');
+ok('and it turns with the value', lo !== hi && /rotate/.test(lo) && /rotate/.test(hi), lo + ' / ' + hi);
 
 // ---- the display carries the character and its attribute in one port value
 ev({ type: 'change', symbol: 'disp01', value: 65 });                 // 'A', no attribute

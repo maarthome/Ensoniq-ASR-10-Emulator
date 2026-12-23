@@ -113,7 +113,8 @@ for _sym, _k in (("volume", "volume"), ("data", "data")):
 _in = G["input"]
 html.append(f'    <div class="asr10-knob" data-port="input_level" title="input level" '
             f'style="left:{pct(_in["cx"] - _in["r"], IW)}%;top:{pct(_in["cy"] - _in["r"], IH)}%;'
-            f'width:{pct(2 * _in["r"], IW)}%;height:{pct(2 * _in["r"], IH)}%"></div>')
+            f'width:{pct(2 * _in["r"], IW)}%;height:{pct(2 * _in["r"], IH)}%">'
+            f'<div class="asr10-pointer"></div></div>')
 
 _pw = G["power"]
 html.append(f'    <div class="asr10-btn asr10-power" data-hold="reset" '
@@ -210,6 +211,29 @@ try:
         _col = _plate.crop((_gap - 2, _box[1], _gap + 3, _box[3]))
         for _x in range(_box[0], _box[2], _col.width):
             _plate.paste(_col, (_x, _box[1]))
+    # The knob is drawn with its pointer where the render caught it, so a live pointer over
+    # it makes two. Replacing every pixel by the median at its radius does remove it, but a
+    # knob face is lit from one side and comes out a flat disc. Only the pointer's own
+    # pixels are replaced instead - it is far brighter than the face - and only within the
+    # face itself, so the shading survives and the tick marks around the knob are untouched.
+    _kn = G["input"]
+    _kcx, _kcy, _krr = _kn["cx"], _kn["cy"], _kn["r"] * 0.72
+    _bright = 110
+    _rings = {}
+    for _y in range(int(_kcy - _krr), int(_kcy + _krr) + 1):
+        for _x in range(int(_kcx - _krr), int(_kcx + _krr) + 1):
+            if ((_x - _kcx) ** 2 + (_y - _kcy) ** 2) ** 0.5 <= _krr:
+                _p = _plate.getpixel((_x, _y))
+                if sum(_p) / 3 < _bright:
+                    _rings.setdefault(int(((_x - _kcx) ** 2 + (_y - _kcy) ** 2) ** 0.5), []).append(_p)
+    _med = {_k3: tuple(sorted(_c[_i] for _c in _v)[len(_v) // 2] for _i in range(3))
+            for _k3, _v in _rings.items() if _v}
+    for _y in range(int(_kcy - _krr), int(_kcy + _krr) + 1):
+        for _x in range(int(_kcx - _krr), int(_kcx + _krr) + 1):
+            _d = ((_x - _kcx) ** 2 + (_y - _kcy) ** 2) ** 0.5
+            if _d <= _krr and sum(_plate.getpixel((_x, _y))) / 3 >= _bright and int(_d) in _med:
+                _plate.putpixel((_x, _y), _med[int(_d)])
+
     _capless = HERE / "modgui" / ".panel-capless.png"
     _plate.save(_capless)
     _PANEL_SRC = _capless
@@ -384,10 +408,13 @@ css = f""".mod-asr10 {{ position: relative; width: {PED_W}px; height: {PED_H + B
     position: absolute; cursor: ns-resize; border-radius: 50%;
     z-index: 2; pointer-events: auto;
 }}
-/* No pointer is drawn here. The knob in the artwork has one, and a second would be two
-   pointers on one knob; it cannot be painted out the way the faders and lamps were,
-   because a knob face is lit from one side and loses its shape if it is flattened. The
-   knob still turns by dragging, and its value shows in the host's own panel. */
+/* The pointer the artwork used to carry, drawn live now that it has been painted out of
+   the faceplate. It sweeps the same arc the tick marks describe. */
+.mod-asr10 .asr10-knob .asr10-pointer {{
+    position: absolute; left: 50%; top: 16%; width: 2px; height: 34%;
+    margin-left: -1px; background: #e8eaec; border-radius: 1px;
+    transform-origin: 50% 100%; pointer-events: none;
+}}
 """
 (HERE / "modgui" / "asr10.css").write_text(css)
 print(f"modgui: {sum(1 for b in G['buttons'] if b['code'] in code2sym)} buttons, "
@@ -737,7 +764,9 @@ function (event, funcs) {
   function showControl(port, v) {
     var el = icon.find('[data-port="' + port + '"]');
     if (!el.length) return;
-    if (!el.hasClass('asr10-knob'))
+    if (el.hasClass('asr10-knob'))
+      el.find('.asr10-pointer').css('transform', 'rotate(' + (-140 + 280 * v) + 'deg)');
+    else
       el.find('.asr10-cap').css('top', ((1 - v) * 100) + '%%');
   }
 

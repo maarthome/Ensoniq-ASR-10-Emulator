@@ -326,7 +326,9 @@ function (event, funcs) {
   function showControl(port, v) {
     var el = icon.find('[data-port="' + port + '"]');
     if (!el.length) return;
-    if (!el.hasClass('asr10-knob'))
+    if (el.hasClass('asr10-knob'))
+      el.find('.asr10-pointer').css('transform', 'rotate(' + (-140 + 280 * v) + 'deg)');
+    else
       el.find('.asr10-cap').css('top', ((1 - v) * 100) + '%');
   }
 
