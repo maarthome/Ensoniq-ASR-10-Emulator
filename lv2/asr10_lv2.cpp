@@ -50,6 +50,7 @@
 #include "ports.inc"
 #include "asr10_ui_iface.h"
 #include "asr10_menu.h"
+#include "efe_disk.h"
 #include <filesystem>
 #include <fstream>
 #include <atomic>
@@ -262,9 +263,11 @@ static LV2_Worker_Status work(LV2_Handle instance, LV2_Worker_Respond_Function,
             break;
         }
         case OP_NEW_DRIVE: {
-            // A blank drive image, made the way a drive image is: a file of the asked-for
-            // size with nothing in it. It is created sparse, so a 500 MB drive costs
-            // nothing on the card until the machine writes to it.
+            // A formatted drive, through the same efe::make_scsi_image() that SCSI > Create
+            // Formatted Drive uses, so one made here is ready to use without formatting. It
+            // writes every block on purpose, so a card with no room is found out now rather
+            // than when the machine writes to it; that takes a while, so the status line
+            // follows it.
             const std::string path = job.path;
             std::error_code ec;
             if (path.empty() || job.mb <= 0) { set_status(self, "No name or size for the new drive"); break; }
@@ -273,14 +276,22 @@ static LV2_Worker_Status work(LV2_Handle instance, LV2_Worker_Respond_Function,
                                  std::filesystem::u8path(path).filename().u8string());
                 break;
             }
-            {
-                std::ofstream o(path, std::ios::binary | std::ios::trunc);
-                if (!o) { set_status(self, "Cannot write to the drive folder"); break; }
-                o.seekp((std::streamoff)job.mb * 1024 * 1024 - 1);
-                o.put('\0');
-                if (!o) { set_status(self, "The drive image could not be written"); break; }
-            }
-            // known to be a blank hard disk: nothing in it for the guess to read
+            std::string label = std::filesystem::u8path(path).stem().u8string();
+            for (char &c : label) c = (char)toupper((unsigned char)c);
+            if (label.empty()) label = "DISK00" + std::to_string(job.slot);
+            label = label.substr(0, 7);
+            int last = -1;
+            const std::string err = efe::make_scsi_image(
+                path, (unsigned)job.mb, true, label,
+                [self, &last](double p) {
+                    const int pct = (int)(p * 100.0);
+                    if (pct / 5 != last / 5) {           // every 5 %, not every block
+                        last = pct;
+                        set_status(self, "Writing the new drive... " + std::to_string(pct) + "%");
+                    }
+                    return true;
+                });
+            if (!err.empty()) { set_status(self, err); break; }
             self->engine.mount_scsi(job.slot, path, 0);
             self->scsi_bus_text = scsi_bus_text(self);
             set_status(self, "Made " + std::filesystem::u8path(path).filename().u8string() +

@@ -908,15 +908,17 @@ function (event, funcs) {
     }
 
     if (kind === 'newdrive') {
-      var sizes = [20, 44, 100, 250, 540, 600, 800, 1024];
+      var sizes = [50, 100, 200, 250, 500, 750, 1024, 1536, 2048];   // src/new_drive_sizes.h
       body.append($('<div class="asr10-empty"></div>').text(
         'A blank drive image is made in ' + (m.dirs.drive || 'the SCSI folder') +
         ' and mounted. It is sparse, so it costs nothing until the machine writes to it. ' +
-        'Keep it to 1024 MB or less: an Ensoniq drive tops out around 2 GB, and a drive at ' +
+        '50 to 2048 MB. The drive is formatted as it is made, ready to use, and every block ' +
+        'is written so a card with no room is found out now rather than later. A big drive '+
+        'therefore takes a while, and the ASR-10 tops out around 2 GB.' +
         'that edge reports itself write protected instead of formatting.'));
       var nf = $('<div class="asr10-foot"></div>').appendTo(box);
       var nameIn = $('<input type="text">').val('NEWDRIVE.hd').appendTo(nf);
-      var sizeIn = $('<input type="number" min="1" max="1024" step="1">')
+      var sizeIn = $('<input type="number" min="50" max="2048" step="1">')
         .attr('list', 'asr10-sizes').val(100).css('flex', '0 0 90px').appendTo(nf);
       var list = $('<datalist id="asr10-sizes"></datalist>').appendTo(nf);
       sizes.forEach(function (mb) { list.append($('<option></option>').attr('value', mb)); });
