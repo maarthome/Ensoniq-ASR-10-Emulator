@@ -52,6 +52,10 @@ cd C:\ensoniq
 read-ensoniq-CLAUDE.bat
 ```
 
+Put a disk in, press Enter, and it is read and unwrapped into a plain image in one go.
+With `ensoniq_fromdsk-CLAUDE.py` next to the batch and Python installed, you do not even
+type a name: each image is called after the disk's own volume label. Type `q` to stop.
+
 For a single disk, give the name, and optionally the drive letter:
 
 ```bat
@@ -79,6 +83,16 @@ python3 ensoniq_fromdsk-CLAUDE.py CEES.dsk CEES.img
 
 That reports the geometry it found, names any sector the controller flagged, and says
 whether the result is a whole disk and what the volume is called.
+
+For a folder full of them, give it the folder. The batch does this for you with:
+
+```bat
+read-ensoniq-CLAUDE.bat /convert
+```
+
+Run it over the same folder twice and it leaves the images it already made alone rather
+than piling up copies. Two disks that share a label get `-2`, `-3` and so on, so nothing
+is ever overwritten.
 
 ## 5. Check the result before trusting it
 

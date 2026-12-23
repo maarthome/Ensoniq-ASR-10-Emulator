@@ -14,6 +14,7 @@ geometry it found and any sector the controller flagged, so a disk that read bad
 be mistaken for one that read well.
 """
 import argparse
+import os
 import sys
 
 EXT = b"EXTENDED CPC DSK File"
@@ -53,15 +54,14 @@ def tracks_of(d):
         off += sizes[i]
 
 
-def main():
-    ap = argparse.ArgumentParser(description="SAMdisk .dsk to a plain Ensoniq image.")
-    ap.add_argument("dsk")
-    ap.add_argument("image")
-    ap.add_argument("--size", type=int, default=512, metavar="N",
-                    help="bytes a sector (default 512)")
-    a = ap.parse_args()
+def whole_clean(out, flagged, empty, ens):
+    """A disk is only done if it is whole, every sector read, and it is an Ensoniq volume."""
+    return len(out) in (1638400, 819200) and not flagged and not empty and ens
 
-    with open(a.dsk, "rb") as f:
+
+def convert(path, out_path, size, by_label):
+    """Unwraps one file. Returns (bytes written, label, ok) - ok False means not whole."""
+    with open(path, "rb") as f:
         d = f.read()
 
     # Read every track first. A track with no sectors at all still has to take up its
@@ -79,25 +79,54 @@ def main():
         heads.add(head)
         if not sectors:
             empty.append((cyl, head))
-            out += bytes(usual * a.size)
+            out += bytes(usual * size)
             continue
         for sid, data, bad in sorted(sectors, key=lambda s: s[0]):
-            if bad or len(data) < a.size:
+            if bad or len(data) < size:
                 flagged.append((cyl, head, sid))
-                out += bytes(a.size)           # hold the place so nothing after it shifts
+                out += bytes(size)           # hold the place so nothing after it shifts
             else:
-                out += data[:a.size]
+                out += data[:size]
         if len(sectors) < usual:               # a short track shifts the rest too
-            out += bytes((usual - len(sectors)) * a.size)
+            out += bytes((usual - len(sectors)) * size)
             flagged.append((cyl, head, -1))
 
-    with open(a.image, "wb") as f:
+
+    
+    ens = len(out) > 2 * 512 and out[512 + 0x26:512 + 0x28] == b"ID"
+    label = ""
+    if ens:
+        label = "".join(chr(c) if 32 <= c < 127 else " "
+                        for c in out[512 + 0x1F:512 + 0x26]).strip()
+    if by_label and label:
+        safe = "".join(c for c in label if c.isalnum() or c in "-_") or "DISK"
+        out_path = os.path.join(os.path.dirname(out_path) or ".", safe + ".img")
+
+    # Two disks can carry the same label, and a library often has several copies of one
+    # disk. Overwriting silently would lose a disk, so step aside onto a free name.
+    # Two disks can carry the same label and a library often holds copies, so never
+    # overwrite: step aside onto a free name. But run the same folder twice and the
+    # answer is already on disk, so check each candidate and stop at an identical one
+    # rather than laying down -2, -3, -4 on every run.
+    stem, ext = os.path.splitext(out_path)
+    n = 1
+    while os.path.exists(out_path):
+        with open(out_path, "rb") as f:
+            if f.read() == bytes(out):
+                print("%s -> %s already there and identical, left alone"
+                      % (os.path.basename(path), os.path.basename(out_path)))
+                return len(out), label, whole_clean(out, flagged, empty, ens)
+        n += 1
+        out_path = "%s-%d%s" % (stem, n, ext)
+
+    with open(out_path, "wb") as f:
         f.write(out)
 
-    print("%s -> %s" % (a.dsk, a.image))
+    print("%s -> %s" % (os.path.basename(path), os.path.basename(out_path)))
     print("  %d cylinders, %d head(s), %d sectors a track, %d bytes a sector"
-          % (len(cyls), len(heads), usual, a.size))
-    print("  %d bytes, %d sectors" % (len(out), len(out) // a.size))
+          % (len(cyls), len(heads), usual, size))
+    whole = len(out) in (1638400, 819200)
+    print("  %d bytes, %d sectors" % (len(out), len(out) // size))
     if len(out) == 1638400:
         print("  a whole ASR-10 high density disk. Good.")
     elif len(out) == 819200:
@@ -116,12 +145,59 @@ def main():
     else:
         print("  every sector read cleanly.")
 
-    ens = len(out) > 2 * 512 and out[512 + 0x26:512 + 0x28] == b"ID"
     print("  Ensoniq volume: %s" % ("yes" if ens else "no - the ID mark is not at block 1"))
-    if ens:
-        label = "".join(chr(c) if 32 <= c < 127 else " " for c in out[512 + 0x1F:512 + 0x26])
-        print("  label: %s" % label.strip())
-    return 0
+    if label:
+        print("  label: %s" % label)
+    return len(out), label, whole_clean(out, flagged, empty, ens)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="SAMdisk .dsk to a plain Ensoniq image.")
+    ap.add_argument("dsk", help="a .dsk file, or a folder holding several")
+    ap.add_argument("image", nargs="?",
+                    help="the image to write, or the folder to write into when the "
+                         "input is a folder. Left out, it sits beside the input.")
+    ap.add_argument("--by-label", action="store_true",
+                    help="name each image after the volume label on the disk rather "
+                         "than after the file it came from")
+    ap.add_argument("--size", type=int, default=512, metavar="N",
+                    help="bytes a sector (default 512)")
+    a = ap.parse_args()
+
+    if os.path.isdir(a.dsk):
+        outdir = a.image or a.dsk
+        if not os.path.isdir(outdir):
+            os.makedirs(outdir)
+        jobs = []
+        for name in sorted(os.listdir(a.dsk)):
+            src = os.path.join(a.dsk, name)
+            if not os.path.isfile(src):
+                continue
+            with open(src, "rb") as f:
+                head = f.read(len(EXT))
+            if head[:len(EXT)] == EXT or head[:len(STD)] == STD:
+                stem = os.path.splitext(name)[0]
+                jobs.append((src, os.path.join(outdir, stem + ".img")))
+        if not jobs:
+            sys.exit("no SAMdisk .dsk files in %s - nothing in it starts with the words "
+                     "a CPC DSK file starts with." % a.dsk)
+        print("%d file(s) to unwrap\n" % len(jobs))
+    else:
+        out = a.image or os.path.splitext(a.dsk)[0] + ".img"
+        if os.path.isdir(out):
+            out = os.path.join(out, os.path.splitext(os.path.basename(a.dsk))[0] + ".img")
+        jobs = [(a.dsk, out)]
+
+    clean = 0
+    for src, dst in jobs:
+        if os.path.abspath(src) == os.path.abspath(dst):
+            dst = os.path.splitext(dst)[0] + "-raw.img"
+        _, _, ok = convert(src, dst, a.size, a.by_label)
+        clean += 1 if ok else 0
+        print()
+    if len(jobs) > 1:
+        print("%d of %d came out whole and clean." % (clean, len(jobs)))
+    return 0 if clean == len(jobs) else 1
 
 
 if __name__ == "__main__":

@@ -241,6 +241,9 @@ def main():
                     t[e + 6:e + 8] = (512).to_bytes(2, "little")
                     at = 0x100 + sec * 512
                     t[at:at + 512] = bytes([(c * 100 + sd * 10 + sid) % 256]) * 512
+                    if c == 0 and sd == 0 and sid == 1:      # block 1: the volume block
+                        t[at + 0x1F:at + 0x26] = b"TESTVOL"
+                        t[at + 0x26:at + 0x28] = b"ID"
                 out += t
         return bytes(out)
 
@@ -254,14 +257,31 @@ def main():
        and "every sector read cleanly" in r.stdout, r.stdout[-200:])
     got = open(dst, "rb").read()
     ok("sectors come out ordered by cylinder, head then sector number",
-       got[0] == 0 and got[512] == 1 and got[10 * 512] == 10 and got[20 * 512] == 100,
-       [got[0], got[512], got[10 * 512], got[20 * 512]])
+       got[0] == 0 and got[10 * 512] == 10 and got[20 * 512] == 100,
+       [got[0], got[10 * 512], got[20 * 512]])
 
     open(src, "wb").write(edsk(80, 2, 10, bad={(3, 1, 4)}))
     r = run(fd, src, dst)
     ok("a flagged sector is reported and zero-filled, not dropped",
        "1 sector(s) the controller flagged" in r.stdout and "c3h1s4" in r.stdout
        and len(open(dst, "rb").read()) == 819200, r.stdout[-200:])
+
+    # a folder of .dsk files, named after each disk's own label, run twice
+    fold = os.path.join(tmp, "dskfolder")
+    os.makedirs(fold)
+    vol = bytearray(edsk(80, 2, 10))
+    open(os.path.join(fold, "one.dsk"), "wb").write(bytes(vol))
+    open(os.path.join(fold, "notes.txt"), "w").write("not a disk")
+    out = os.path.join(tmp, "dskout")
+    r = run(fd, fold, out, "--by-label")
+    ok("a folder converts and skips what is not a .dsk",
+       "1 file(s) to unwrap" in r.stdout, r.stdout[:200])
+    made = sorted(os.listdir(out))
+    ok("the image is named after the disk's label", made == ["TESTVOL.img"], made)
+    r = run(fd, fold, out, "--by-label")
+    ok("a second run leaves it alone instead of making a copy",
+       "already there and identical" in r.stdout and sorted(os.listdir(out)) == ["TESTVOL.img"],
+       sorted(os.listdir(out)))
 
     open(src, "wb").write(b"not a dsk at all" + bytes(500))
     r = run(fd, src, dst)

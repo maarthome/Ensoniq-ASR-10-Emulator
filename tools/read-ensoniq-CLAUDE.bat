@@ -1,80 +1,136 @@
 @echo off
-rem Reads Ensoniq EPS / EPS-16+ / ASR-10 floppies on a PC with a real internal floppy
-rem drive, using SAMdisk and the fdrawcmd.sys driver. Windows 2000 / XP / 7 / 10 / 11.
+rem Reads Ensoniq EPS / EPS-16+ / ASR-10 floppies and leaves plain images the ASR-10
+rem tools can use. Windows 2000 / XP / 7 / 10 / 11, with SAMdisk and fdrawcmd.sys.
 rem
-rem   read-ensoniq-CLAUDE.bat AD-003          one disk, written to AD-003.img
-rem   read-ensoniq-CLAUDE.bat AD-003 b:       the same, from drive B:
-rem   read-ensoniq-CLAUDE.bat                 asks for each disk in turn
+rem   read-ensoniq-CLAUDE.bat              insert a disk, press Enter, repeat
+rem   read-ensoniq-CLAUDE.bat AD-003       read one disk, saved as AD-003.img
+rem   read-ensoniq-CLAUDE.bat AD-003 b:    the same, from drive B:
+rem   read-ensoniq-CLAUDE.bat /convert     unwrap every .dsk already in this folder
 rem
-rem An Ensoniq HD disk holds 20 sectors a track where a PC disk holds 18, so the first
-rem pass probes each track to find out how many there are rather than assuming; the
-rem second flattens the result into a plain image the ASR-10 tools read.
+rem SAMdisk is read into first, because its .dsk keeps a record of what was on every
+rem track, and that is then unwrapped into a plain .img. With Python here the unwrapping
+rem is done by ensoniq_fromdsk-CLAUDE.py, which names the image after the disk's own
+rem label, fills any unreadable sector so nothing after it shifts, and says whether the
+rem disk came off whole. Without Python, SAMdisk does the unwrapping and you name the
+rem disks yourself.
 setlocal
 
 set DRV=%~2
 if "%DRV%"=="" set DRV=a:
+set HERE=%~dp0
+set PY=
+set NUM=0
 
-rem "where" is not on Windows XP, so this asks SAMdisk itself: a command cmd.exe cannot
-rem find comes back as 9009, which tells missing-from-PATH apart from any SAMdisk error.
+rem "where" is not on Windows XP, so each tool is asked for its version instead: a
+rem command cmd.exe cannot find comes back as 9009.
 samdisk --version >nul 2>&1
-if errorlevel 9009 (
-  echo.
-  echo SAMdisk is not on the PATH. Put SAMdisk.exe in this folder, or add it to PATH,
-  echo and install fdrawcmd.sys first - without that driver SAMdisk cannot touch a real
-  echo floppy drive at all. Both are at simonowen.com.
-  echo.
-  goto done
-)
+if errorlevel 9009 goto nosamdisk
 
-if not "%~1"=="" (
-  call :one "%~1"
-  goto done
-)
+python --version >nul 2>&1
+if errorlevel 9009 goto nopython
+if not exist "%HERE%ensoniq_fromdsk-CLAUDE.py" goto noscript
+set PY=python "%HERE%ensoniq_fromdsk-CLAUDE.py"
+goto ready
+
+:nopython
+echo Note: Python is not installed here, so SAMdisk will do the unwrapping and the
+echo images keep the names you type. Everything still works.
+echo.
+goto ready
+
+:noscript
+echo Note: ensoniq_fromdsk-CLAUDE.py is not next to this script, so SAMdisk will do the
+echo unwrapping. Put it here to have images named after each disk's own label.
+echo.
+
+:ready
+if /i "%~1"=="/convert" goto convertall
+if not "%~1"=="" goto single
 
 echo.
-echo Reading Ensoniq floppies from %DRV%. Put a disk in, type the name to save it
-echo under, and press Enter. Press Enter on its own when you have finished.
+echo Reading Ensoniq floppies from %DRV%.
 echo.
+echo Put a disk in and press Enter. Type a name first if you want to choose it;
+if defined PY echo otherwise the image is named after the disk's own label.
+if not defined PY echo without Python here you must type a name for each disk.
+echo Type q and press Enter when you have finished.
+echo.
+
 :loop
 set NAME=
-set /p NAME=disk name (Enter to stop): 
-if "%NAME%"=="" goto done
+set /p NAME=disk (Enter to read, name, or q): 
+if /i "%NAME%"=="q" goto done
+if not "%NAME%"=="" goto gotname
+if not defined PY echo   a name is needed without Python. Type one.
+if not defined PY goto loop
+set /a NUM=%NUM%+1
+set NAME=disk%NUM%
+:gotname
 call :one "%NAME%"
 echo.
 goto loop
 
+:single
+call :one "%~1"
+goto done
+
+rem --- read one disk -------------------------------------------------------------
 :one
 set DISK=%~1
-echo.
 echo === %DISK% ===
 echo Pass 1 of 2: reading every track and working out how many sectors it holds.
 echo              A minute or two. Noise from the drive is normal.
 samdisk %DRV% "%DISK%.dsk" -c80 -h2
 if errorlevel 1 goto readfail
-echo Pass 2 of 2: flattening that into a plain image.
+echo Pass 2 of 2: unwrapping that into a plain image.
+if defined PY goto pyconv
 samdisk "%DISK%.dsk" "%DISK%.img"
 if errorlevel 1 goto readfail
+call :checksize "%DISK%.img"
+goto :eof
+:pyconv
+%PY% "%DISK%.dsk" --by-label
+goto :eof
 
-set BYTES=0
-for %%A in ("%DISK%.img") do set BYTES=%%~zA
-set VERDICT=no
-if "%BYTES%"=="1638400" set VERDICT=hd
-if "%BYTES%"=="819200" set VERDICT=dd
+rem --- unwrap every .dsk already here --------------------------------------------
+:convertall
 echo.
-echo wrote %DISK%.img, %BYTES% bytes
-if "%VERDICT%"=="hd" echo   a whole ASR-10 high density disk, 1600 KB, 3200 sectors. Good.
-if "%VERDICT%"=="dd" echo   a whole EPS double density disk, 800 KB, 1600 sectors. Good.
-if "%VERDICT%"=="no" echo   NOT a whole disk. Some tracks did not read. Try the disk again,
-if "%VERDICT%"=="no" echo   and keep both tries: ensoniq_merge-CLAUDE.py combines them.
-echo   %DISK%.dsk is kept as well - it records which sectors were trouble.
+echo Unwrapping every .dsk in this folder into a plain image.
+echo.
+if not defined PY goto convbysam
+%PY% . --by-label
+goto done
+:convbysam
+for %%F in (*.dsk) do echo === %%~nF === & samdisk "%%F" "%%~nF.img" & call :checksize "%%~nF.img"
+goto done
+
+rem --- is it a whole disk? --------------------------------------------------------
+:checksize
+set BYTES=0
+for %%A in (%1) do set BYTES=%%~zA
+echo   wrote %~1, %BYTES% bytes
+if "%BYTES%"=="1638400" echo   a whole ASR-10 high density disk, 1600 KB. Good.
+if "%BYTES%"=="1638400" goto :eof
+if "%BYTES%"=="819200" echo   a whole EPS double density disk, 800 KB. Good.
+if "%BYTES%"=="819200" goto :eof
+echo   NOT a whole disk. Some tracks did not read. Read it again under another name
+echo   and combine the tries with ensoniq_merge-CLAUDE.py.
 goto :eof
 
 :readfail
 echo.
-echo SAMdisk could not read %DISK%. Usual causes: fdrawcmd.sys not installed, no disk
-echo in %DRV%, or the drive is a USB one - a USB floppy drive cannot do this whatever
-echo software is used, because its own controller only ever speaks PC format.
+echo SAMdisk could not read %DISK%. Usual causes: fdrawcmd.sys not installed or the
+echo machine not rebooted since, no disk in %DRV%, or the drive is a USB one - a USB
+echo floppy drive cannot do this whatever software is used, because its own controller
+echo only ever speaks PC format.
 goto :eof
+
+:nosamdisk
+echo.
+echo SAMdisk is not on the PATH. Put SAMdisk.exe in this folder, or add it to PATH,
+echo and install fdrawcmd.sys first - without that driver SAMdisk cannot touch a real
+echo floppy drive at all. Both are at simonowen.com.
+echo.
 
 :done
 endlocal
