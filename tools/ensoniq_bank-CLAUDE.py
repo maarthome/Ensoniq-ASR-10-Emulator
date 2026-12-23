@@ -90,6 +90,24 @@ def device_text(d):
     return "device %d" % d
 
 
+def resolve(vol, path, base0):
+    """Walks a path of file numbers from the root. Returns what it lands on, or None if it
+    runs into something that is not a directory on the way."""
+    cur = ec.ROOT_BLOCK
+    for i, n in enumerate(path):
+        idx = n if base0 else n - 1
+        if idx < 0 or idx >= ec.DIR_ENTRIES:
+            return None
+        e = vol.dir_entries(cur)[idx]
+        kind, name = e[1], ec.shown(e[2:14])
+        if i == len(path) - 1:
+            return (kind, name)
+        if kind != ec.T_DIR:
+            return None
+        cur = ec.be(e[18:22])
+    return None
+
+
 def read_file(vol, entry):
     blocks = vol.follow(entry.first if hasattr(entry, "first") else entry["first"],
                         entry.length if hasattr(entry, "length") else entry["length"])
@@ -127,6 +145,7 @@ def main():
     print("volume : %s" % a.image)
     print("         label %s, %d blocks\n" % (vol.label() or "-", vol.total))
 
+    own_label = vol.label()
     banks = []
     walk(vol, ec.ROOT_BLOCK, [], banks)
     if not banks:
@@ -160,6 +179,12 @@ def main():
                      "   (copy)" if f["copy"] else ""))
             if a.raw:
                 print("             %s" % " ".join("%02x" % c for c in f["raw"]))
+            if f["label"] and f["label"] == own_label and f["path"]:
+                for base0, how in ((True, "from 0"), (False, "from 1")):
+                    got = resolve(vol, f["path"], base0)
+                    print("             counting %s lands on %s"
+                          % (how, "nothing" if not got
+                             else "%s %s" % (ec.type_name(got[0]), got[1] or "(no name)")))
             if f["label"]:
                 wanted.setdefault(f["label"], set()).add(device_text(f["device"]))
                 needs.setdefault((f["label"], device_text(f["device"])), []).append(t + 1)
