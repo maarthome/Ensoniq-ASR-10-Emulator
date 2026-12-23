@@ -43,11 +43,7 @@ eb = _load("ensoniq_bank-CLAUDE.py")
 
 def file_number(vol, dir_first, name, kind):
     """The number the machine gives a file in a directory: its place in the listing, from 1."""
-    n = 0
-    for e in vol.dir_entries(dir_first):
-        if e[1] in (ec.T_FREE, ec.T_PARENT):
-            continue
-        n += 1
+    for n, e in enumerate(eb.numbered(vol, dir_first), 1):
         if ec.shown(bytes(e[2:14])) == name and e[1] == kind:
             return n
     return None
@@ -55,11 +51,8 @@ def file_number(vol, dir_first, name, kind):
 
 def root_dirs(vol):
     """Each directory in the root, by name, as (its file number, its first block)."""
-    out, n = {}, 0
-    for e in vol.dir_entries(ec.ROOT_BLOCK):
-        if e[1] in (ec.T_FREE, ec.T_PARENT):
-            continue
-        n += 1
+    out = {}
+    for n, e in enumerate(eb.numbered(vol, ec.ROOT_BLOCK), 1):
         if e[1] == ec.T_DIR:
             out[ec.shown(bytes(e[2:14]))] = (n, ec.be(e[18:22]))
     return out

@@ -38,6 +38,15 @@ ec = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ec)
 
 BANK_TYPES = (4, 23, 30)
+# The operating system is not a loadable file, so the machine gives it no file number and a
+# path counts past it. On a disk carrying one - an OS disk - every number after it shifts.
+OS_TYPES = (1, 27, 32)
+
+
+def numbered(vol, dir_first):
+    """The files of a directory in the order the machine numbers them, from 1."""
+    return [e for e in vol.dir_entries(dir_first)
+            if e[1] not in (ec.T_FREE, ec.T_PARENT) and e[1] not in OS_TYPES]
 ASR, EPS16, EPS, UNKNOWN = "ASR-10", "EPS-16 Plus", "EPS", "unknown"
 
 
@@ -101,7 +110,7 @@ def resolve(vol, path):
     Returns (type, name, how many numbers were used) or None with a reason."""
     cur = ec.ROOT_BLOCK
     for i, n in enumerate(path):
-        files = [e for e in vol.dir_entries(cur) if e[1] not in (ec.T_FREE, ec.T_PARENT)]
+        files = numbered(vol, cur)
         if n < 1 or n > len(files):
             return None, "wants file %d of %d" % (n, len(files))
         e = files[n - 1]

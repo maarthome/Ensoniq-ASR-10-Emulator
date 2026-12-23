@@ -177,6 +177,29 @@ def main():
        g and g[1] == "JAZZSONG" and g[2] == 1, g)
     ad1.close(); ad5.close()
 
+    print("\na disk carrying the OS, which is not counted")
+    # OS-V350 as it really is, in order. ATRK TUT BNK's own references are 12, 13, 14 and a
+    # song at 15: counting the OS they land on the bank itself and on an instrument for the
+    # song, which cannot be right; skipping it they land on the three blues instruments and
+    # on ATRK TUT SNG.
+    osv = a_disk(tmp, "OS-V350", [
+        ("ASR-10 OS", 32, 2), ("TUTORIAL BNK", 30, 2), ("JM DIGI SYN", 3, 2),
+        ("JM DRUMS", 3, 2), ("DEMO PERCS", 3, 2), ("MOOG POP 1", 3, 2),
+        ("HIGH STRINGS", 3, 2), ("JM CLAV", 3, 2), ("OB-8*", 3, 2),
+        ("TUTORIAL SEQ", 28, 2), ("TUTORIAL SNG", 29, 2), ("ATRK TUT BNK", 30, 2),
+        ("BLUES DRUMS", 3, 2), ("BLUES BASS", 3, 2), ("BLUES ORGAN", 3, 2),
+        ("ATRK TUT SNG", 29, 2)])
+    ok("the OS file gets no number, so 12 is BLUES DRUMS not the bank itself",
+       eb.resolve(osv, [12])[0][1] == "BLUES DRUMS", eb.resolve(osv, [12])[0])
+    ok("13 is BLUES BASS", eb.resolve(osv, [13])[0][1] == "BLUES BASS", eb.resolve(osv, [13])[0])
+    ok("14 is BLUES ORGAN", eb.resolve(osv, [14])[0][1] == "BLUES ORGAN", eb.resolve(osv, [14])[0])
+    got = eb.resolve(osv, [15])[0]
+    ok("and the song at 15 is ATRK TUT SNG, a song and not an instrument",
+       got[1] == "ATRK TUT SNG" and got[0] == 29, got)
+    ok("TUTORIAL BNK's track 1 at 3 is JM DRUMS",
+       eb.resolve(osv, [3])[0][1] == "JM DRUMS", eb.resolve(osv, [3])[0])
+    osv.close()
+
     print("\n%s" % ("all passed" if not fails else "FAILED: " + ", ".join(fails)))
     return 1 if fails else 0
 
