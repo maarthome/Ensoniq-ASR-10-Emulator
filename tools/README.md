@@ -16,6 +16,10 @@ what each floppy would add - then says whether it fits.
     python3 tools/ensoniq_copy-CLAUDE.py ~/floppies ~/scsi/NEWDRIVE.hd
     python3 tools/ensoniq_copy-CLAUDE.py ~/floppies ~/scsi/NEWDRIVE.hd --write
 
+Each floppy lands once: one the drive already holds is skipped, since copying it again
+spends another of the root's 39 slots on the same disk. `--again` copies it anyway, under
+its own name.
+
 Raw images only (`.img`, `.ede`, `.eda`). An `.hfe` holds flux rather than sectors and is
 reported, not decoded.
 

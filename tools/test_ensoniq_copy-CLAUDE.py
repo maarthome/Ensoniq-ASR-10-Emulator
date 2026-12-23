@@ -191,13 +191,25 @@ def main():
     ok("a clashing name is called out",
        "already holds DRUMKIT" in r.stdout, r.stdout)
 
-    print("\nrunning it twice does not collide")
-    subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_copy-CLAUDE.py"),
-                    fdir, hd, "--write"], capture_output=True, text=True)
+    print("\neach floppy lands once")
+    before = ec.Volume(hd).free_blocks()
+    r = subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_copy-CLAUDE.py"),
+                        fdir, hd, "--write"], capture_output=True, text=True)
     v2 = ec.Volume(hd)
-    names = [e[2:14].decode("latin-1").strip() for e in v2.dir_entries(ec.ROOT_BLOCK)
+    names = [ec.shown(bytes(e[2:14])) for e in v2.dir_entries(ec.ROOT_BLOCK)
              if e[1] == ec.T_DIR]
-    ok("the second run got its own names", len(names) == 4 and len(set(names)) == 4, names)
+    ok("a second run adds nothing", sorted(names) == ["DRUMKIT", "PIANO01"], names)
+    ok("and says both were already there", r.stdout.count("already holds") == 2, r.stdout)
+    ok("so no blocks are spent", v2.free_blocks() == before, v2.free_blocks() - before)
+    v2.close()
+
+    r = subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_copy-CLAUDE.py"),
+                        fdir, hd, "--write", "--again"], capture_output=True, text=True)
+    v2 = ec.Volume(hd)
+    names = [ec.shown(bytes(e[2:14])) for e in v2.dir_entries(ec.ROOT_BLOCK)
+             if e[1] == ec.T_DIR]
+    ok("--again does copy a second time, under its own name",
+       len(names) == 4 and len(set(names)) == 4, names)
     v2.close()
     v.close()
 

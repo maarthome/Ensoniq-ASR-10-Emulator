@@ -359,6 +359,9 @@ def main():
     ap.add_argument("hd", help="the hard disk image to copy into")
     ap.add_argument("--write", action="store_true",
                     help="actually write; without it the plan is printed and nothing changes")
+    ap.add_argument("--again", action="store_true",
+                    help="copy a floppy the drive already holds, under a new name; without "
+                         "this such a floppy is skipped so each lands once")
     ap.add_argument("--name", choices=("label", "file"), default="label",
                     help="name each directory after the floppy's own disk label (default) "
                          "or after the image's file name")
@@ -420,6 +423,8 @@ def main():
     taken = hd.names_in(ROOT_BLOCK)
     free_before = hd.free_blocks()
     total = 0
+    skipped_here = 0
+    to_copy = 0
     for p in imgs:
         fl = Volume(p)
         base = os.path.basename(p)
@@ -429,13 +434,21 @@ def main():
             continue
         want = fl.label() if a.name == "label" else os.path.splitext(base)[0]
         want = ens_name(want or os.path.splitext(base)[0]).strip() or "DISK"
+        if want in taken and not a.again:
+            # Each floppy lands once. Copying it again would spend another of the root's 39
+            # slots on the same disk, which is how the drive filled up before.
+            print("  %s\n    the drive already holds %s, skipped" % (base, want))
+            skipped_here += 1
+            fl.close()
+            continue
         name, n = want, 1
-        while name in taken:                       # the root already has one by that name
+        while name in taken:                       # only with --again
             suffix = str(n)
             name = (want[:12 - len(suffix)] + suffix)
             n += 1
         taken.add(name)
         print("  %s" % base)
+        to_copy += 1
         if name != want:
             print("    the drive already holds %s, so this one goes in as %s" % (want, name))
         try:
@@ -448,15 +461,17 @@ def main():
     for n in skipped:
         print("  %s\n    an .hfe holds flux, not sectors: convert it first" % n)
 
-    print("\n%s %d blocks across %d floppies"
-          % ("wrote" if a.write else "would use", total, len(imgs)))
+    print("\n%s %d blocks across %d floppies%s"
+          % ("wrote" if a.write else "would use", total, to_copy,
+             "" if not skipped_here else
+             "; %d already on the drive and skipped" % skipped_here))
     if a.write:
         print("%d blocks free on the drive, %d directory slots left."
               % (hd.free_blocks(), DIR_ENTRIES - len(hd.dir_entries(ROOT_BLOCK))
                  + sum(1 for e in hd.dir_entries(ROOT_BLOCK) if e[1] == T_FREE)))
         print("The ASR-10 works out free space from the table, so no count needed fixing.")
     else:
-        want_slots = len(imgs)
+        want_slots = to_copy
         print("the drive has %d blocks free and %d directory slots"
               % (free_before, slots_free))
         if total > free_before:
