@@ -961,13 +961,24 @@ function (event, funcs) {
         .append($('<span class="asr10-sz"></span>').text(MENU.size(d.size)))
         .on('mousedown', function (e) {
           e.preventDefault(); e.stopPropagation();
-          MENU.cmd(f, 'mount:' + sel.val() + '\\t' + d.path);
-          m.status = 'Mounted ' + d.name + ' on ID ' + sel.val();
+          MENU.cmd(f, 'mount:' + sel.val() + ':' + tsel.val() + '\\t' + d.path);
+          m.status = 'Mounted ' + d.name + ' on ID ' + sel.val() +
+                     (tsel.val() === '0' ? ' as a hard disk'
+                      : tsel.val() === '1' ? ' as a CD-ROM' : '');
           render();
         }).appendTo(body);
     });
     var sf = $('<div class="asr10-foot"></div>').appendTo(box);
     sel.appendTo(sf);
+    // The guess reads the file, and it calls a drive formatted in the emulator a CD-ROM:
+    // real hardware writes its maker and model into block 0 and the emulator leaves it
+    // empty, which is what an Ensoniq CD-ROM looks like. A CD mounts read-only, so the
+    // machine reports the disk write protected. Saying "Hard disk" settles it.
+    var tsel = $('<select></select>').appendTo(sf);
+    [['-1', 'Type: from the file'], ['0', 'Type: hard disk'], ['1', 'Type: CD-ROM']]
+      .forEach(function (o) {
+        tsel.append($('<option></option>').attr('value', o[0]).text(o[1]));
+      });
     $('<button>Rescan</button>').on('mousedown', function (e) {
       e.preventDefault(); e.stopPropagation(); MENU.cmd(f, 'rescanDrives');
     }).appendTo(sf);

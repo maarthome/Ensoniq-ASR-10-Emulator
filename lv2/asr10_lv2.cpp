@@ -513,10 +513,19 @@ static void run(LV2_Handle instance, uint32_t n_samples) {
                                     const int sl = atoi(cmd + 10);
                                     if (sl >= 0 && sl < 8) schedule(self, OP_STATE_LOAD, sl);
                                 } else if (!strncmp(cmd, "mount:", 6)) {
+                                    // "mount:<id>[:<type>]\t<path>"; type -1 works it out
+                                    // from the file, 0 hard disk, 1 CD-ROM. The guess calls
+                                    // a drive the emulator formatted a CD-ROM - block 0
+                                    // holds the maker and model on real hardware and stays
+                                    // empty here - and a CD mounts read-only, so the machine
+                                    // says the disk is write protected. Saying which it is
+                                    // settles it without weakening the guess for CD images.
                                     const char *a = cmd + 6, *tab = strchr(a, '\t');
+                                    const char *colon2 = strchr(a, ':');
                                     const int bus = atoi(a);
+                                    const int ty = (colon2 && (!tab || colon2 < tab)) ? atoi(colon2 + 1) : -1;
                                     if (bus >= 0 && bus < 8) {
-                                        if (tab && tab[1]) self->engine.mount_scsi(bus, tab + 1, -1);
+                                        if (tab && tab[1]) self->engine.mount_scsi(bus, tab + 1, ty);
                                         else               self->engine.unmount_scsi(bus);
                                         self->scsi_bus_text = scsi_bus_text(self);
                                         publish(self, Asr10Lv2::S_SCSI_BUS);

@@ -150,9 +150,21 @@ ok('clicking a mounted drive unmounts that ID',
    calls.some(c => c[1] === 'command' && /^mount:0\t\|/.test(c[2])), JSON.stringify(calls));
 calls.length = 0;
 icon.find('.asr10-dialog .asr10-row').eq(1).trigger('mousedown');
-ok('clicking a spare mounts it on the first free ID',
-   calls.some(c => c[1] === 'command' && /^mount:1\t\/srv\/disks\/SPARE\.img\|/.test(c[2])),
+ok('clicking a spare mounts it on the first free ID, letting the file decide the type',
+   calls.some(c => c[1] === 'command' && /^mount:1:-1\t\/srv\/disks\/SPARE\.img\|/.test(c[2])),
    JSON.stringify(calls));
+// a drive the emulator formatted is guessed as a CD and mounts read-only, so the type
+// has to be stateable
+{
+  const dlg = icon.find('.asr10-dialog');
+  const tsel = dlg.find('select').eq(1);
+  ok('the SCSI page offers a type', tsel.find('option').length === 3, tsel.find('option').length);
+  tsel.val('0');
+  calls.length = 0;
+  dlg.find('.asr10-row').eq(1).trigger('mousedown');
+  ok('choosing hard disk says so in the command',
+     calls.some(c => c[1] === 'command' && /^mount:\d+:0\t/.test(c[2])), JSON.stringify(calls));
+}
 
 // ---- making a new drive image
 ev({ type: 'change', uri: 'x#driveDir', value: '/srv/disks' });
