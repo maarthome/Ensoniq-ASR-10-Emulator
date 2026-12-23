@@ -85,3 +85,42 @@ command only appears when the machine booted from a floppy.
 These build their own disk images in a temporary folder and read them back; they touch
 nothing of yours. Worth running once on a new machine before pointing anything at a drive
 you care about.
+
+## Reading real Ensoniq floppies on a PC with an internal floppy drive
+
+A USB floppy drive cannot do this properly: its controller only ever speaks PC format,
+18 sectors a track, where an Ensoniq HD disk has 20. A drive on a real floppy disk
+controller can be told how many sectors a track holds, which is the whole trick. Any PC
+with a built-in 3.5" drive will do, Windows XP included.
+
+What you need, both from simonowen.com:
+
+- **fdrawcmd.sys** - the driver that lets software reach the floppy controller directly.
+  Nothing works without it.
+- **SAMdisk** - the reader. Works on Windows 2000 and later.
+
+An XP machine will not negotiate TLS with most sites now, so download both on a current
+machine and carry them over on a USB stick.
+
+Then, in the folder holding `read-ensoniq-CLAUDE.bat` and `SAMdisk.exe`:
+
+    read-ensoniq-CLAUDE.bat AD-003          one disk, saved as AD-003.img
+    read-ensoniq-CLAUDE.bat AD-003 b:       the same, from drive B:
+    read-ensoniq-CLAUDE.bat                 asks for each disk in turn, for a whole stack
+
+It reads in two passes. The first probes every track to find how many sectors it really
+has and writes a `.dsk`, which records per-track detail including anything that gave
+trouble. The second flattens that into a plain `.img`. It then checks the size: 1,638,400
+bytes is a whole ASR-10 HD disk, 819,200 a whole EPS double density one. Anything else
+means tracks were missed - read the disk again and combine the tries with
+`ensoniq_merge-CLAUDE.py`.
+
+Carry the `.img` files back to the Pi, then they go on a drive image as usual:
+
+    python3 ensoniq_probe-CLAUDE.py AD-003.img
+    python3 ensoniq_copy-CLAUDE.py <folder of images> NEWDRIVE.hd --write
+    python3 ensoniq_relink-CLAUDE.py NEWDRIVE.hd --id 0 --write
+
+If SAMdisk gives trouble on a particular disk, two others are known to work on XP:
+**OmniFlop**, which has Ensoniq formats built in, and **epslin**, which is open source and
+purpose-built for these disks.
