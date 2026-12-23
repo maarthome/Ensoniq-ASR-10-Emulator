@@ -1,0 +1,31 @@
+# tools
+
+Host-side tools for Ensoniq volumes. Both read the published layout (Gary Giebler's
+"Ensoniq Floppy Diskette Formats"): 512-byte blocks, big-endian fields, directories of
+39 entries of 26 bytes at blocks 3-4, and a block allocation table of 3-byte entries
+from block 5, `ceil(total_blocks / 170)` blocks long.
+
+## ensoniq_copy-CLAUDE.py
+
+Copies whole floppies into a hard disk image, one directory per floppy, named after the
+floppy's own disk label (or its file name with `--name file`). Writes nothing without
+`--write`; the default prints what it would do.
+
+    python3 tools/ensoniq_copy-CLAUDE.py ~/floppies ~/scsi/NEWDRIVE.hd
+    python3 tools/ensoniq_copy-CLAUDE.py ~/floppies ~/scsi/NEWDRIVE.hd --write
+
+Raw images only (`.img`, `.ede`, `.eda`). An `.hfe` holds flux rather than sectors and is
+reported, not decoded.
+
+A floppy that will not fit is left out whole rather than half copied, and the drive is
+left exactly as it was.
+
+`python3 tools/test_ensoniq_copy-CLAUDE.py` formats volumes, puts files on floppies,
+copies them across and reads every block back.
+
+## ensoniq_probe-CLAUDE.py
+
+Prints a volume's structure - blocks 0-2, every directory entry, which early blocks are
+written. Opens the image read-only. For working out what a field is for.
+
+    python3 tools/ensoniq_probe-CLAUDE.py ~/scsi/CDR-03.iso

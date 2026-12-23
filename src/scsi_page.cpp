@@ -63,7 +63,7 @@ std::string scsi_size_text(uint64_t b) {
 
 // ------------------------------------------------------------------ reading a drive
 static bool drive_ext(const std::string &e) {
-    static const char *const X[] = { ".img", ".hda", ".hds", ".hdi", ".hdd", ".iso", ".cdr", ".toast", ".raw", ".dsk", ".ima", ".bin", ".scsi" };
+    static const char *const X[] = { ".hd", ".img", ".hda", ".hds", ".hdi", ".hdd", ".iso", ".cdr", ".toast", ".raw", ".dsk", ".ima", ".bin", ".scsi" };
     for (const char *x : X) if (e == x) return true;
     return false;
 }
@@ -114,7 +114,9 @@ bool scsi_drive_read(const std::string &path, ScsiDrive &d) {
             if (run.size() >= 4 && d.model.size() < 48) d.model += (d.model.empty() ? "" : " ") + run;
             run.clear();
         }
-        ens_cd = (raw[512] & 0x1f) == 5 || blank;
+        // A .hd is a hard disk by its name, as scsi_guess_type() takes it: a drive the ASR-10
+        // formatted leaves block 0 blank, which the test below would otherwise read as a CD.
+        ens_cd = ext != ".hd" && ((raw[512] & 0x1f) == 5 || blank);
         removable = (raw[513] & 0x80) != 0;
         for (int i = 0; i < 7; i++) { char c = (char)raw[512 + 0x1f + i]; d.id += (c >= 32 && c < 127) ? c : ' '; }
         // the root directory: blocks 3 and 4, 39 entries of 26 bytes
