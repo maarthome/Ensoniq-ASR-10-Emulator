@@ -22,6 +22,7 @@ drive will not hand over - but it is quick to find out, and it writes nothing to
 import argparse
 import os
 import sys
+import time
 
 BLK = 512
 SIZES = {800: "EPS double density", 1600: "ASR-10 high density"}
@@ -40,6 +41,9 @@ def main():
     ap.add_argument("image", help="the image file to write")
     ap.add_argument("--kb", type=int, default=1600,
                     help="how much to read, in KB (1600 an ASR-10 disk, 800 an EPS one)")
+    ap.add_argument("--give-up-after", type=int, default=8, metavar="N",
+                    help="stop after N sectors in a row the drive will not give (0 to keep "
+                         "trying; a drive that cannot read the format fails on every one)")
     a = ap.parse_args()
 
     path = device_path(a.drive)
@@ -56,19 +60,45 @@ def main():
 
     data = bytearray()
     trouble = ""
+    bad = 0
+    t0 = last_tick = time.monotonic()
+    print("Reading. A drive that cannot read the format fails on the first sector; one that\n"
+          "can takes a minute or two for a whole disk. Ctrl+C stops it.\n")
     try:
         while len(data) < want * BLK:
+            n = len(data) // BLK
+            now = time.monotonic()
+            if now - last_tick >= 0.5 or n == 0:          # a line that rewrites itself
+                last_tick = now
+                done = n / float(want)
+                filled = int(done * 40)
+                rate = (len(data) / 1024.0) / max(now - t0, 0.001)
+                sys.stdout.write("\r  [%s%s] %4d/%d sectors  %4d KB  %5.1f KB/s%s"
+                                 % ("#" * filled, "." * (40 - filled), n, want,
+                                    len(data) // 1024, rate,
+                                    "  %d refused" % bad if bad else ""))
+                sys.stdout.flush()
             try:
                 chunk = os.read(fd, BLK)
             except OSError as e:
-                trouble = "the drive refused a read at sector %d: %s" % (len(data) // BLK, e)
-                break
+                bad += 1
+                if a.give_up_after and bad >= a.give_up_after:
+                    trouble = ("the drive refused %d reads in a row, the first at sector %d: %s"
+                               % (bad, n, e))
+                    break
+                continue
             if not chunk:
-                trouble = "the drive stopped giving sectors at %d" % (len(data) // BLK)
+                trouble = "the drive stopped giving sectors at %d" % n
                 break
+            bad = 0
             data += chunk
+    except KeyboardInterrupt:
+        trouble = "stopped at sector %d" % (len(data) // BLK)
     finally:
         os.close(fd)
+        sys.stdout.write("\r" + " " * 78 + "\r")
+        sys.stdout.flush()
+    print("took %.1f seconds" % (time.monotonic() - t0))
 
     if not data:
         print("nothing could be read.")
