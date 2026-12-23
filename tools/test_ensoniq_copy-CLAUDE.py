@@ -213,6 +213,63 @@ def main():
     v2.close()
     v.close()
 
+    print("\nparts of a split file are gathered together")
+    # the Steinway: part 1 fills ED-007, part 2 is on ED-008 with other files
+    sdir = os.path.join(tmp, "s")
+    os.mkdir(sdir)
+    for img, label, idx, extra in (("ed-007.img", "ED-007", 1, []),
+                                   ("ed-008.img", "ED-008", 2, [("TENOR SAX 1", 3, 6)])):
+        path = os.path.join(sdir, img)
+        format_volume(path, 3200, label)
+        add_file(path, "STEINWAY", 3, 8, 0xC0 + idx)
+        v5 = ec.Volume(path, write=True)
+        ents = v5.dir_entries(ec.ROOT_BLOCK)
+        k = [n for n, e in enumerate(ents) if e[1] == 3][0]
+        e5 = bytearray(ents[k]); e5[22] = idx
+        v5.put_entry(ec.ROOT_BLOCK, k, bytes(e5))
+        v5.close()
+        for nm, kd, bl in extra:
+            add_file(path, nm, kd, bl, 0xC9)
+    sd = os.path.join(tmp, "SPLIT.hd")
+    format_volume(sd, 262144, "SPLITHD")
+    r = subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_copy-CLAUDE.py"),
+                        sdir, sd, "--write"], capture_output=True, text=True)
+    ok("it says what it gathered", "gathered 1 part" in r.stdout, r.stdout[-300:])
+    sv = ec.Volume(sd)
+    where = {}
+    for e in sv.dir_entries(ec.ROOT_BLOCK):
+        if e[1] != ec.T_DIR:
+            continue
+        dn = ec.shown(bytes(e[2:14]))
+        for f in sv.dir_entries(ec.be(e[18:22])):
+            if f[1] not in (ec.T_FREE, ec.T_PARENT) and ec.shown(bytes(f[2:14])) == "STEINWAY":
+                where.setdefault(dn, []).append(f[22])
+    ok("both parts are in one directory", sorted(where) == ["ED-007"], where)
+    ok("and they are parts 1 and 2", sorted(where.get("ED-007", [])) == [1, 2], where)
+    ok("the other disk's own file stayed where it was",
+       any(ec.shown(bytes(f[2:14])) == "TENOR SAX 1"
+           for e in sv.dir_entries(ec.ROOT_BLOCK) if e[1] == ec.T_DIR
+           and ec.shown(bytes(e[2:14])) == "ED-008"
+           for f in sv.dir_entries(ec.be(e[18:22]))))
+    both = [f for e in sv.dir_entries(ec.ROOT_BLOCK) if e[1] == ec.T_DIR
+            and ec.shown(bytes(e[2:14])) == "ED-007"
+            for f in sv.dir_entries(ec.be(e[18:22]))
+            if ec.shown(bytes(f[2:14])) == "STEINWAY"]
+    ok("each part still points at its own blocks",
+       len({ec.be(f[18:22]) for f in both}) == 2, [ec.be(f[18:22]) for f in both])
+    sv.close()
+
+    sd2 = os.path.join(tmp, "APART.hd")
+    format_volume(sd2, 262144, "APARTHD")
+    subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_copy-CLAUDE.py"),
+                    sdir, sd2, "--write", "--no-join-parts"], capture_output=True, text=True)
+    sv2 = ec.Volume(sd2)
+    apart = [ec.shown(bytes(e[2:14])) for e in sv2.dir_entries(ec.ROOT_BLOCK) if e[1] == ec.T_DIR
+             for f in sv2.dir_entries(ec.be(e[18:22]))
+             if ec.shown(bytes(f[2:14])) == "STEINWAY"]
+    ok("--no-join-parts leaves them apart", sorted(apart) == ["ED-007", "ED-008"], apart)
+    sv2.close()
+
     print("\nmaking a drive with the OS on it")
     osfl = os.path.join(tmp, "os.img")
     format_volume(osfl, 3200, "OS-V350")

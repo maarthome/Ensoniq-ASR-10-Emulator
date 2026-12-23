@@ -48,6 +48,13 @@ reported, not decoded.
 A floppy that will not fit is left out whole rather than half copied, and the drive is
 left exactly as it was.
 
+An instrument too big for one disk is saved in parts, one per disk. Copied a disk at a
+time those parts land in different directories, where the machine has no disk to swap and
+nothing to find the rest by, so they are gathered into the first part's directory - only
+the entries move, the blocks stay put. `--no-join-parts` leaves them apart. This happens
+during the copy because it changes file numbers, which a bank relinked afterwards depends
+on.
+
 `python3 tools/test_ensoniq_copy-CLAUDE.py` formats volumes, puts files on floppies,
 copies them across and reads every block back.
 
