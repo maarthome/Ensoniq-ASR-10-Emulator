@@ -44,9 +44,16 @@ F_FREE, F_END, F_BAD = 0, 1, 2
 RAW_EXT = (".img", ".ede", ".eda")
 
 
+# The published type list (Giebler), with the extended codes the EPS-16 Plus and ASR-10 add
+# for their own bank and sequence formats.
 def type_name(t):
-    return {T_DIR: "dir", T_PARENT: "parent", 1: "instrument", 3: "bank",
-            4: "song", 5: "sequence", 6: "effect", 7: "macro"}.get(t, "type %d" % t)
+    return {1: "OS", 2: "dir", 3: "instrument", 4: "bank", 5: "sequence", 6: "song",
+            7: "sysex", 8: "parent", 9: "macro",
+            23: "bank 16+", 28: "sequence ASR", 30: "bank ASR"}.get(t, "type %d" % t)
+
+
+def is_bank(t):
+    return t in (4, 23, 30)
 
 
 def shown(raw):

@@ -31,6 +31,16 @@ tools expand themselves since cmd and PowerShell do not:
 
     python tools\ensoniq_copy-CLAUDE.py D:\floppies D:\scsi\NEWDRIVE.hd
 
+## ensoniq_bank-CLAUDE.py
+
+Shows what the banks on a volume are asking for: for each of a bank's eight tracks, the
+disk label, the device and the path of file numbers. A bank holds no instruments, only
+references, so a bank copied to a drive goes on asking for the floppies it was saved
+against until those references are rewritten. Read-only.
+
+    python3 tools/ensoniq_bank-CLAUDE.py ~/.lv2/asr10.lv2/scsi/NEWDRIVE.hd
+    python3 tools/ensoniq_bank-CLAUDE.py NEWDRIVE.hd --raw
+
 ## ensoniq_probe-CLAUDE.py
 
 Prints a volume's structure - blocks 0-2, every directory entry, which early blocks are

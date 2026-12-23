@@ -83,9 +83,9 @@ def main():
     ok("a floppy's table lands on blocks 5-14, as the format says",
        ec.Volume(fa).fat_blocks == 10)
 
-    src_a = {"GRAND PIANO": add_file(fa, "GRAND PIANO", 1, 12, 0xA1),
-             "RHODES": add_file(fa, "RHODES", 1, 5, 0xA2)}
-    src_b = {"808 KIT": add_file(fb, "808 KIT", 1, 7, 0xB1)}
+    src_a = {"GRAND PIANO": add_file(fa, "GRAND PIANO", 3, 12, 0xA1),
+             "RHODES": add_file(fa, "RHODES", 3, 5, 0xA2)}
+    src_b = {"808 KIT": add_file(fb, "808 KIT", 3, 7, 0xB1)}
 
     hd = os.path.join(tmp, "TESTDRIVE.hd")
     first_data = format_volume(hd, 8192, "HD0")
