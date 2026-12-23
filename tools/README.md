@@ -9,7 +9,9 @@ from block 5, `ceil(total_blocks / 170)` blocks long.
 
 Copies whole floppies into a hard disk image, one directory per floppy, named after the
 floppy's own disk label (or its file name with `--name file`). Writes nothing without
-`--write`; the default prints what it would do.
+`--write`; the default prints both sides - what is already on the drive, with how many
+files each of its directories holds and how many of the root's 39 slots are left, and
+what each floppy would add - then says whether it fits.
 
     python3 tools/ensoniq_copy-CLAUDE.py ~/floppies ~/scsi/NEWDRIVE.hd
     python3 tools/ensoniq_copy-CLAUDE.py ~/floppies ~/scsi/NEWDRIVE.hd --write

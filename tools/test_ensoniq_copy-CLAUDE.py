@@ -101,6 +101,11 @@ def main():
     ok("it names the files it found", "GRAND PIANO" in r.stdout and "808 KIT" in r.stdout)
     ok("nothing changed", ec.Volume(hd).free_blocks() == before_free)
     ok("the root is still empty", len(ec.Volume(hd).names_in(ec.ROOT_BLOCK)) == 0)
+    ok("it reports the drive as well as the floppies",
+       "already on the drive" in r.stdout and "its root is empty" in r.stdout, r.stdout)
+    ok("it counts the drive's free directory slots", "39 of 39 directory slots free" in r.stdout)
+    ok("it names the file types rather than their numbers", "instrument" in r.stdout)
+    ok("it says whether the copy fits", "it fits" in r.stdout, r.stdout)
 
     print("\nwriting")
     r = subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_copy-CLAUDE.py"),
@@ -150,6 +155,16 @@ def main():
     allocated = [n for n in range(first_data, v.total) if v.fat(n) != ec.F_FREE]
     ok("no block is claimed twice", len(allocated) == len(set(allocated)))
 
+    print("\nthe drive's own contents are reported next time round")
+    r = subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_copy-CLAUDE.py"), fdir, hd],
+                       capture_output=True, text=True)
+    ok("the directories just written are listed",
+       "PIANO01" in r.stdout.split("floppies from")[0] + r.stdout, r.stdout)
+    ok("with how many files each holds", "2 file(s)" in r.stdout and "1 file(s)" in r.stdout)
+    ok("and the slots they took", "37 of 39 directory slots free" in r.stdout, r.stdout)
+    ok("a clashing name is called out",
+       "already holds DRUMKIT" in r.stdout, r.stdout)
+
     print("\nrunning it twice does not collide")
     subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_copy-CLAUDE.py"),
                     fdir, hd, "--write"], capture_output=True, text=True)
@@ -174,6 +189,10 @@ def main():
     r = subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_copy-CLAUDE.py"),
                         fdir, small, "--write"], capture_output=True, text=True)
     ok("a drive with no room says so", "free blocks" in r.stdout, r.stdout[-300:])
+    rd = subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_copy-CLAUDE.py"),
+                         fdir, small], capture_output=True, text=True)
+    ok("and a dry run warns before anything is written",
+       "blocks short" in rd.stdout, rd.stdout[-300:])
     ok("and says that floppy was not kept", "nothing of this floppy was kept" in r.stdout)
     sv = ec.Volume(small)
     kept = [e[2:14].decode('latin-1').strip() for e in sv.dir_entries(ec.ROOT_BLOCK)

@@ -44,6 +44,11 @@ F_FREE, F_END, F_BAD = 0, 1, 2
 RAW_EXT = (".img", ".ede", ".eda")
 
 
+def type_name(t):
+    return {T_DIR: "dir", T_PARENT: "parent", 1: "instrument", 3: "bank",
+            4: "song", 5: "sequence", 6: "effect", 7: "macro"}.get(t, "type %d" % t)
+
+
 def be(b):
     return int.from_bytes(b, "big")
 
@@ -239,7 +244,7 @@ def copy_floppy(fl, hd, dirname, do_write, log):
     need = sum(f["length"] for f in files) + 2          # the files, and the directory itself
     log("    %-12s %2d file(s), %d blocks" % (dirname, len(files), need))
     for f in files:
-        log("      %-12s type %-3d %4d blocks" % (f["name"], f["type"], f["length"]))
+        log("      %-12s %-10s %4d blocks" % (f["name"], type_name(f["type"]), f["length"]))
     if not do_write:
         return need
 
@@ -308,7 +313,23 @@ def main():
           % (hd.total, FAT_START, hd.first_data - 1, hd.free_blocks(), hd.label() or "-"))
     print("floppies from %s%s\n" % (a.floppydir, "" if a.write else "   (a dry run)"))
 
+    root = hd.dir_entries(ROOT_BLOCK)
+    on_drive = [(e[1], e[2:14].decode("latin-1").strip(), be(e[14:16]), be(e[18:22]))
+                for e in root if e[1] != T_FREE]
+    slots_free = DIR_ENTRIES - len(on_drive)
+    print("already on the drive:")
+    if not on_drive:
+        print("    nothing - its root is empty")
+    for kind, name, length, first in on_drive:
+        extra = ""
+        if kind == T_DIR:
+            inner = [x for x in hd.dir_entries(first) if x[1] not in (T_FREE, T_PARENT)]
+            extra = ", %d file(s)" % len(inner)
+        print("    %-12s %-10s %4d blocks at %d%s" % (name, type_name(kind), length, first, extra))
+    print("    %d of %d directory slots free\n" % (slots_free, DIR_ENTRIES))
+
     taken = hd.names_in(ROOT_BLOCK)
+    free_before = hd.free_blocks()
     total = 0
     for p in imgs:
         fl = Volume(p)
@@ -326,6 +347,8 @@ def main():
             n += 1
         taken.add(name)
         print("  %s" % base)
+        if name != want:
+            print("    the drive already holds %s, so this one goes in as %s" % (want, name))
         try:
             total += copy_floppy(fl, hd, name, a.write, print)
         except IOError as e:
@@ -336,11 +359,25 @@ def main():
     for n in skipped:
         print("  %s\n    an .hfe holds flux, not sectors: convert it first" % n)
 
-    print("\n%s %d blocks across %d floppies%s"
-          % ("wrote" if a.write else "would use", total, len(imgs),
-             "" if a.write else "   - run again with --write"))
+    print("\n%s %d blocks across %d floppies"
+          % ("wrote" if a.write else "would use", total, len(imgs)))
     if a.write:
+        print("%d blocks free on the drive, %d directory slots left."
+              % (hd.free_blocks(), DIR_ENTRIES - len(hd.dir_entries(ROOT_BLOCK))
+                 + sum(1 for e in hd.dir_entries(ROOT_BLOCK) if e[1] == T_FREE)))
         print("The ASR-10 works out free space from the table, so no count needed fixing.")
+    else:
+        want_slots = len(imgs)
+        print("the drive has %d blocks free and %d directory slots"
+              % (free_before, slots_free))
+        if total > free_before:
+            print("  ! %d blocks short - some floppies will be left out whole"
+                  % (total - free_before))
+        if want_slots > slots_free:
+            print("  ! %d floppies but only %d slots in the root directory"
+                  % (want_slots, slots_free))
+        if total <= free_before and want_slots <= slots_free:
+            print("  it fits - run again with --write")
     hd.close()
 
 
