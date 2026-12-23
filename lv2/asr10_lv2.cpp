@@ -94,7 +94,6 @@ struct Asr10Lv2 {
     enum { S_FLOPPY_LIST = 1, S_DRIVE_LIST = 2, S_SCSI_BUS = 4, S_SLOTS = 8,
            S_DIRS = 16, S_STATUS = 32, S_FLOPPY = 64 };
     std::atomic<uint32_t> pending{0};
-    int last_cur_scsi = -2;           // what the panel was last told the machine is on
     std::string floppy_dir, drive_dir, state_dir;
     std::string floppy_list, drive_list, scsi_bus_text, slots_text, status_text;
     std::string bundle_path;
@@ -292,8 +291,8 @@ static LV2_Worker_Status work(LV2_Handle instance, LV2_Worker_Respond_Function,
                     return true;
                 });
             if (!err.empty()) { set_status(self, err); break; }
-            self->engine.mount_scsi(job.slot, path, 0);
-            self->scsi_bus_text = scsi_bus_text(self);
+            self->engine.mount_scsi(job.slot, path, 0);     // queued: the watcher in run()
+                                                            // publishes the bus once it lands
             set_status(self, "Made " + std::filesystem::u8path(path).filename().u8string() +
                              " (" + std::to_string(job.mb) + " MB) on ID " + std::to_string(job.slot));
             self->drive_list = asr10_menu::list_drives(self->drive_dir);
@@ -653,13 +652,17 @@ static void run(LV2_Handle instance, uint32_t n_samples) {
         self->disp_countdown -= (int)n_samples;
         if (self->out_ctl[P_DISP01] && self->disp_countdown <= 0) {
             self->disp_countdown = self->disp_period;
-            // the selected device changes as the machine is browsed, so it is watched
-            // here rather than only when something is mounted
-            const int cur = self->engine.current_device();
-            if (cur != self->last_cur_scsi) {
-                self->last_cur_scsi = cur;
-                self->scsi_bus_text = scsi_bus_text(self);
-                publish(self, Asr10Lv2::S_SCSI_BUS);
+            // The bus is watched here rather than published when something is mounted:
+            // mount_scsi() only queues the mount for the audio thread, so a snapshot taken
+            // straight after it still shows the old bus and the panel is told the ID is
+            // free. Comparing the text catches the mount whenever it actually happens, and
+            // the device the machine is on as it is browsed.
+            {
+                std::string bus = scsi_bus_text(self);
+                if (bus != self->scsi_bus_text) {
+                    self->scsi_bus_text.swap(bus);
+                    publish(self, Asr10Lv2::S_SCSI_BUS);
+                }
             }
             EngineSnapshot snap = self->engine.snapshot();
             const Panel &pn = snap.panel;
