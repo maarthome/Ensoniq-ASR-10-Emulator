@@ -69,6 +69,9 @@ def fib(data, track, fib_len):
     # 0xff marks a field as unset. A track that was never filled in still holds whatever was
     # in those bytes before, so reading it as a reference invents a disk that is not wanted.
     unset = b[2] == 0xFF or b[3] == 0xFF
+    # A reference with no label at all names the disk the bank itself is on, rather than
+    # naming nothing: an EPS-16 Plus bank points at its own disk's files that way.
+    own_disk = not unset and all(b[3 + 2 * i] in (0, 0x20) for i in range(7))
     label = "".join(chr(b[3 + 2 * i]) if 32 <= b[3 + 2 * i] < 127 else " "
                     for i in range(7)).strip()
     depth = 12 if fib_len == 28 else 6
@@ -83,7 +86,7 @@ def fib(data, track, fib_len):
             break
         path.append(n)
     return {"raw": b, "flags": b[0], "copy": bool(b[0] & 0x80), "unset": unset,
-            "device": b[2], "label": "" if unset else label,
+            "own_disk": own_disk, "device": b[2], "label": "" if unset else label,
             "path": [] if unset else path}
 
 
@@ -127,7 +130,7 @@ def read_file(vol, entry):
     return b"".join(vol.rb(b) for b in blocks)
 
 
-def walk(vol, dir_first, prefix, out, depth=0):
+def walk(vol, dir_first, prefix, out, depth=0, in_dir="", in_block=ec.ROOT_BLOCK):
     """Every bank on the volume, with the path of file numbers that leads to it."""
     if depth > 8:
         return
@@ -138,10 +141,10 @@ def walk(vol, dir_first, prefix, out, depth=0):
         name = ec.shown(e[2:14])
         first, length = ec.be(e[18:22]), ec.be(e[14:16])
         if kind == ec.T_DIR:
-            walk(vol, first, prefix + [i], out, depth + 1)
+            walk(vol, first, prefix + [i], out, depth + 1, name, dir_first)
         elif kind in BANK_TYPES:
             out.append({"name": name, "type": kind, "first": first, "length": length,
-                        "at": prefix + [i]})
+                        "at": prefix + [i], "in_dir": in_dir, "in_block": in_block})
 
 
 def main():
@@ -201,7 +204,8 @@ def main():
                 print("    %s  (no reference set)" % who)
                 continue
             print("    %s  %-14s %-16s path %s"
-                  % (who, f["label"] or "-", device_text(f["device"]),
+                  % (who, f["label"] or ("(this disk)" if f["own_disk"] else "-"),
+                     device_text(f["device"]),
                      ".".join(str(n) for n in f["path"]) or "-"))
             if a.raw:
                 print("             %s" % " ".join("%02x" % c for c in f["raw"]))

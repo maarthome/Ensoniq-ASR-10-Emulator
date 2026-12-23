@@ -138,29 +138,33 @@ def main():
                 continue
             if f["device"] != 0:                      # another device: not ours to move
                 continue
-            src = floppies.get(f["label"])
+            # no label: the disk the bank is on, which is the directory it sits in here
+            label = f["label"] or (b.get("in_dir", "") if f["own_disk"] else "")
+            src = floppies.get(label)
             if src is None:
-                lines.append("    %s  %s: that floppy is not in the folder" % (who, f["label"]))
+                lines.append("    %s  %s: that floppy is not in the folder"
+                             % (who, label or "(no label, and not in a directory)"))
                 left += 1
                 continue
             got, why = eb.resolve(src, f["path"])
             if not got:
-                lines.append("    %s  %s: %s" % (who, f["label"], why))
+                lines.append("    %s  %s: %s" % (who, label, why))
                 left += 1
                 continue
             fkind, fname, _ = got
-            if f["label"] not in dirs:
-                lines.append("    %s  %s is not a directory on the drive" % (who, f["label"]))
+            if label not in dirs:
+                lines.append("    %s  %s is not a directory on the drive" % (who, label))
                 left += 1
                 continue
-            dnum, dblock = dirs[f["label"]]
+            dnum, dblock = dirs[label]
             fnum = file_number(drive, dblock, fname, fkind)
             if fnum is None:
-                lines.append("    %s  %s is not in %s on the drive" % (who, fname, f["label"]))
+                lines.append("    %s  %s is not in %s on the drive" % (who, fname, label))
                 left += 1
                 continue
             lines.append("    %s  %-12s %s %s  ->  %s %d.%d"
-                         % (who, fname, f["label"], ".".join(str(n) for n in f["path"]),
+                         % (who, fname, label + ("" if f["label"] else " (its own disk)"),
+                            ".".join(str(n) for n in f["path"]),
                             own_label, dnum, fnum))
             set_reference(data, t, fib_len, device, own_label, [dnum, fnum])
             touched = True

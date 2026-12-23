@@ -152,6 +152,53 @@ def main():
        eb.fib(d2, 0, 28)["label"])
     v2.close()
 
+    print("\na bank that references its own disk with no label at all")
+    # ED-002 BANK on an EPS-16 Plus disk: device 0, an all-zero label, paths 2 to 5, which
+    # are that disk's own instruments. The blank label means the disk the bank is on.
+    e16 = os.path.join(tmp, "h")
+    os.mkdir(e16)
+    fl3 = os.path.join(e16, "ed-002.img")
+    ec.format_volume(fl3, 3200, "ED-002")
+    data = bytearray(512)
+    data[4:8] = (0x000020A8).to_bytes(4, "little")      # an EPS-16 Plus bank, 16-byte blocks
+    data[0x20] = 0x03
+    for track, p in ((0, 2), (1, 3)):
+        off = 0x22 + track * 16
+        data[off + 2] = 0                               # the floppy drive
+        data[off + 4] = p                               # and nothing in the label bytes
+    v3 = ec.Volume(fl3, write=True)
+    bb = v3.alloc(1)
+    v3.wb(bb[0], bytes(data))
+    v3.chain(bb[0], bb)
+    v3.put_entry(ec.ROOT_BLOCK, v3.free_slot(ec.ROOT_BLOCK),
+                 ec.make_entry(23, "ED-002 BANK", 1, 1, bb[0]))
+    v3.flush_fat()
+    v3.close()
+    add(fl3, "ROCK DRUMS", 3, 5, 0xE1)
+    add(fl3, "ROCK BASS", 3, 4, 0xE2)
+
+    hd3 = os.path.join(tmp, "F.hd")
+    ec.format_volume(hd3, 262144, "DISK000")
+    subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_copy-CLAUDE.py"),
+                    e16, hd3, "--write"], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_relink-CLAUDE.py"),
+                        hd3, "--floppies", e16, "--id", "6", "--write"],
+                       capture_output=True, text=True)
+    ok("it reads the blank label as the bank's own disk",
+       "its own disk" in r.stdout, r.stdout)
+    ok("and relinks both references", "changed 2 references" in r.stdout,
+       r.stdout.strip().splitlines()[-1:])
+    v4 = ec.Volume(hd3)
+    bs4 = []
+    eb.walk(v4, ec.ROOT_BLOCK, [], bs4)
+    d4 = b"".join(v4.rb(x) for x in v4.follow(bs4[0]["first"], bs4[0]["length"]))
+    for track, want in ((0, "ROCK DRUMS"), (1, "ROCK BASS")):
+        f = eb.fib(d4, track, 16)
+        ok("track %d now names the drive" % (track + 1), f["label"] == "DISK000", f["label"])
+        got, why = eb.resolve(v4, f["path"])
+        ok("track %d resolves to %s" % (track + 1, want), got and got[1] == want, why or got)
+    v4.close()
+
     print("\nrefusals")
     r = subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_relink-CLAUDE.py"),
                         hd, "--floppies", fdir, "--id", "3"], capture_output=True, text=True)
