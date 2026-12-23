@@ -86,6 +86,15 @@ def main():
     ok("track 4 is the same disk by a shorter path", t4["label"] == "AD-005" and t4["path"] == [5],
        "%s %s" % (t4["label"], t4["path"]))
 
+    print("\na track that is a copy of another")
+    # PIANO BANK 1 track 2, off the same drive: the copy bit is set and its label and path
+    # bytes are stale, so it is not a disk the bank needs
+    cp = eb.fib(bank(0xFF, [H("80 ff ff ff 11 50 0a 53 01 20 f4 30 00 30 f4 34"
+                              " 00 30 f4 34 01 ff 02 45 11 50 0c 53")]), 0, 28)
+    ok("the 0x80 flag marks it a copy", cp["copy"])
+    ok("and it is not treated as a reference to a disk", cp["unset"] and cp["label"] == "",
+       cp["label"])
+
     print("\nthe four tracks it does not use")
     for t in (4, 5, 6, 7):
         f = eb.fib(d, t, 28)
@@ -95,6 +104,18 @@ def main():
         ok("track %d yields no path" % (t + 1), f["path"] == [], f["path"])
     ok("0xff is not reported as SCSI device 254", eb.device_text(0xFF) == "not set",
        eb.device_text(0xFF))
+
+    print("\nan EPS-16 Plus bank")
+    e16 = bytearray(0x22 + 16 * 9)
+    e16[4:8] = (0x000020A8).to_bytes(4, "little")
+    e16[0x20] = 0x01
+    e16[0x22:0x22 + 16] = H("00 ff 00 44 02 49 01 53 01 4b 00 30 00 30 00 30")
+    kind16, flen16 = eb.machine(bytes(e16))
+    ok("it is recognised by its own machine ID", kind16 == eb.EPS16, kind16)
+    ok("its blocks are 16 bytes, not 28", flen16 == 16, flen16)
+    f16 = eb.fib(bytes(e16), 0, 16)
+    ok("its label reads the same way", f16["label"] == "DISK000", f16["label"])
+    ok("its path reads the same way", f16["path"] == [2, 1, 1], f16["path"])
 
     print("\na bank that references its own drive")
     s = eb.fib(bank(0x0F, [SELF]), 0, 28)

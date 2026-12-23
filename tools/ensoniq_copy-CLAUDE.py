@@ -222,6 +222,17 @@ def make_entry(kind, name, length, contiguous, first, filenum=0):
     return bytes(e)
 
 
+def moved_entry(original, length, contiguous, first):
+    """The floppy's own entry with only the three fields the move changes. Everything else is
+    kept, including byte 0 and the file number at 22, which on the EPS-16 Plus is the
+    multi-file index tying together the parts of an instrument split across disks."""
+    e = bytearray(original)
+    e[14:16] = put(length, 2)
+    e[16:18] = put(contiguous, 2)
+    e[18:22] = put(first, 4)
+    return bytes(e)
+
+
 def contiguous_from(blocks):
     n = 1
     while n < len(blocks) and blocks[n] == blocks[n - 1] + 1:
@@ -288,7 +299,7 @@ def copy_floppy(fl, hd, dirname, do_write, log):
             log("      ! %s: the directory is full, skipped" % f["name"])
             continue
         hd.put_entry(dblocks[0], slot,
-                     make_entry(f["type"], f["name"], len(dst), contiguous_from(dst), dst[0]))
+                     moved_entry(f["entry"], len(dst), contiguous_from(dst), dst[0]))
         used += len(dst)
 
     slot = hd.free_slot(ROOT_BLOCK)

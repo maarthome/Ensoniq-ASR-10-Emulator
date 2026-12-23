@@ -149,6 +149,32 @@ def main():
             ok("%s/%s: the data is identical, block for block" % (dname, name), same)
             fl.close()
 
+    # An instrument too big for one floppy is saved in parts across several, tied together by
+    # the file number at byte 22 (the multi-file index on the EPS-16 Plus). Rebuilding the
+    # entry from scratch would drop it, so the floppy's own entry is kept and only the three
+    # fields the move changes are overwritten.
+    print("\nwhat the entry carries over")
+    fl = ec.Volume(fa, write=True)
+    ents = fl.dir_entries(ec.ROOT_BLOCK)
+    idx = [n for n, e in enumerate(ents) if e[1] == 3][0]
+    marked = bytearray(ents[idx]); marked[22] = 2; marked[0] = 0x55
+    fl.put_entry(ec.ROOT_BLOCK, idx, bytes(marked))
+    orig_name = ec.shown(bytes(marked[2:14]))
+    fl.close()
+    hd2 = os.path.join(tmp, "CARRY.hd")
+    format_volume(hd2, 4096, "CARRY")
+    subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_copy-CLAUDE.py"),
+                    fdir, hd2, "--write"], capture_output=True, text=True)
+    v3 = ec.Volume(hd2)
+    sub = [ec.be(e[18:22]) for e in v3.dir_entries(ec.ROOT_BLOCK) if e[1] == ec.T_DIR]
+    moved = [e for d in sub for e in v3.dir_entries(d)
+             if e[1] == 3 and ec.shown(bytes(e[2:14])) == orig_name][0]
+    ok("the multi-file index survives the copy", moved[22] == 2, moved[22])
+    ok("so does the type-dependent first byte", moved[0] == 0x55, "0x%02x" % moved[0])
+    ok("while the first block is repointed", ec.be(moved[18:22]) >= v3.first_data,
+       ec.be(moved[18:22]))
+    v3.close()
+
     used = before_free - v.free_blocks()
     want = sum(len(b) for b in list(src_a.values()) + list(src_b.values())) + 4
     ok("free space fell by exactly what was written", used == want, "%d vs %d" % (used, want))

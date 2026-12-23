@@ -164,19 +164,24 @@ def main():
         if not fib_len:
             print("    cannot read its references without knowing the machine")
             continue
-        for t in range(8):
+        for t in range(9):                      # eight instruments, then the song
             f = fib(data, t, fib_len)
             if f is None:
                 break
-            if not (mask >> t) & 1:             # the bank does not use this track
+            who = "track %d" % (t + 1) if t < 8 else "song    "
+            if t < 8 and not (mask >> t) & 1:   # the bank does not use this track
+                continue
+            if f["copy"]:
+                # a copy of an instrument already in the bank, not something loaded from a
+                # disk: whatever is in its label and path bytes is left over and means nothing
+                print("    %s  a copy of another track, nothing to load" % who)
                 continue
             if f["unset"]:
-                print("    track %d  (no reference set)" % (t + 1))
+                print("    %s  (no reference set)" % who)
                 continue
-            print("    track %d  %-14s %-16s path %s%s"
-                  % (t + 1, f["label"] or "-", device_text(f["device"]),
-                     ".".join(str(n) for n in f["path"]) or "-",
-                     "   (copy)" if f["copy"] else ""))
+            print("    %s  %-14s %-16s path %s"
+                  % (who, f["label"] or "-", device_text(f["device"]),
+                     ".".join(str(n) for n in f["path"]) or "-"))
             if a.raw:
                 print("             %s" % " ".join("%02x" % c for c in f["raw"]))
             if f["label"] and f["label"] == own_label and f["path"]:
@@ -187,13 +192,12 @@ def main():
                              else "%s %s" % (ec.type_name(got[0]), got[1] or "(no name)")))
             if f["label"]:
                 wanted.setdefault(f["label"], set()).add(device_text(f["device"]))
-                needs.setdefault((f["label"], device_text(f["device"])), []).append(t + 1)
+                needs.setdefault((f["label"], device_text(f["device"])), []).append(
+                    "the song" if t == 8 else str(t + 1))
         if len(needs) > 1:
             print("    this bank needs %d disks:" % len(needs))
             for (label, dev), tracks in sorted(needs.items()):
-                print("        %-10s %-10s for track%s %s"
-                      % (label, dev, "" if len(tracks) == 1 else "s",
-                         ", ".join(str(t) for t in tracks)))
+                print("        %-10s %-10s for %s" % (label, dev, ", ".join(tracks)))
         print()
 
     print("the disks these banks ask for:")
