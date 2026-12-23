@@ -939,8 +939,10 @@ function (event, funcs) {
         if (!/\\.[A-Za-z0-9]+$/.test(nm)) nm += '.hd';
         var dir = (m.dirs.drive || '').replace(/\\/+$/, '');
         var mb = parseInt(sizeIn.val(), 10);
-        if (!(mb > 0)) { m.status = 'Give the new drive a size in MB'; render(); return; }
-        if (mb > 1024) { m.status = 'Too big: keep a drive to 1024 MB or less'; render(); return; }
+        // the same limits as efe::make_scsi_image, which writes it
+        if (!(mb >= 50 && mb <= 2048)) {
+          m.status = 'A drive is 50 to 2048 MB'; render(); return;
+        }
         MENU.cmd(f, 'newdrive:' + idIn.val() + ':' + mb + '\\t' + dir + '/' + nm);
         m.status = 'Making ' + nm + '...';
         close();
