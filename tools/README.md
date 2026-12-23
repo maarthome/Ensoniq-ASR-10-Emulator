@@ -104,6 +104,22 @@ against until those references are rewritten. Read-only.
     python3 tools/ensoniq_bank-CLAUDE.py ~/.lv2/asr10.lv2/scsi/NEWDRIVE.hd
     python3 tools/ensoniq_bank-CLAUDE.py NEWDRIVE.hd --raw
 
+## ensoniq_readfloppy-CLAUDE.py
+
+Reads a floppy drive into an image file, sector by sector, and says whether what came back
+is an Ensoniq volume.
+
+    python ensoniq_readfloppy-CLAUDE.py A: ASR-DISK.img          (Windows, as Administrator)
+    python3 ensoniq_readfloppy-CLAUDE.py /dev/fd0 ASR-DISK.img   (Linux)
+
+Raw device reads on Windows have to be whole sectors and sector-aligned, which a buffered
+file object does not promise, so it goes through `os.open` and `os.read` in 512-byte
+blocks. An ordinary USB floppy drive almost certainly cannot read an Ensoniq disk whatever
+asks it: its controller decodes the track with fixed parameters, and these disks have 20
+sectors a track where a PC 1.44 MB disk has 18. A drive on a real floppy controller, or a
+Greaseweazle reading the flux, can. This finds out in a few seconds and writes nothing to
+the disk.
+
 ## ensoniq_probe-CLAUDE.py
 
 Prints a volume's structure - blocks 0-2, every directory entry, which early blocks are
