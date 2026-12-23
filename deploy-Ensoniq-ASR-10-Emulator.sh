@@ -13,12 +13,14 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 
 # ---- devices: name | ssh target | LV2 directory
 #      (the dev Pi 5 is this machine, so it has no ssh target)
-# Each device keeps the LV2 path it already used; only the Zynthian is /usr/local/lib/lv2.
+# Each device keeps the LV2 path it already used; the Zynthian reads /zynthian/zynthian-plugins/lv2.
 # Whichever it is, the bundle carries its own roms, scsi and floppies folders, so a device
 # has everything in one directory.
 DEV_LV2="$HOME/.lv2"
 PISTOMP_HOST="pistomp@pistomp.local";  PISTOMP_LV2="/home/pistomp/.lv2"
-ZYNTHIAN_HOST="root@zynthian.local";   ZYNTHIAN_LV2="/usr/local/lib/lv2"
+ZYNTHIAN_HOST="root@zynthian.local";   ZYNTHIAN_LV2="/zynthian/zynthian-plugins/lv2"
+# zynthian-ui reads that folder. /usr/local/lib/lv2 is also on the path, so a bundle left
+# in both shows up twice and the device warns about duplicate plug-ins.
 PIPEDAL_HOST="pipedal@pipedal.local";  PIPEDAL_LV2="/usr/lib/lv2"
 
 APPDIR_DEFAULT="$HOME/opt/ASR10-Emulator"

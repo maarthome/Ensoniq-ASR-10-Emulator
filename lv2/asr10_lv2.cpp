@@ -850,6 +850,16 @@ static void ui_restore_state(LV2_Handle h, const char *floppy, const uint8_t *m,
                       m && n ? std::vector<uint8_t>(m, m + n) : std::vector<uint8_t>());
 }
 
+static bool ui_fast_disk(LV2_Handle h) {
+    const Asr10Lv2 *self = (const Asr10Lv2 *)h;
+    const float *p = self->ctl[P_FAST_DISK];
+    return p && *p > 0.5f;
+}
+
+static int ui_current_device(LV2_Handle h) {
+    return ((Asr10Lv2 *)h)->engine.current_device();
+}
+
 static const void *extension_data(const char *uri) {
     static const LV2_State_Interface state_iface = { save, restore };
     static const LV2_Worker_Interface worker_iface = { work, nullptr, nullptr };
@@ -858,7 +868,8 @@ static const void *extension_data(const char *uri) {
         ui_in_level, ui_set_in_level, ui_colour, ui_lcd, ui_reset, ui_check,
         ui_volume, ui_data, ui_set_volume, ui_set_data,
         ui_save_floppy, ui_mount, ui_unmount, ui_floppy_path, ui_scsi_bus,
-        ui_folder, ui_user_dir, ui_module_dir, ui_machine_state, ui_restore_state
+        ui_folder, ui_user_dir, ui_module_dir, ui_machine_state, ui_restore_state,
+        ui_fast_disk, ui_current_device
     };
     if (!strcmp(uri, LV2_STATE__interface)) return &state_iface;
     if (!strcmp(uri, LV2_WORKER__interface)) return &worker_iface;

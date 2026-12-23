@@ -66,6 +66,27 @@ void MenuBar::draw(SDL_Renderer *R, UiText &ui, int w, uint32_t accent, int mx, 
         ui.draw(UiText::BODY, m.title, m.title_rect.x + pad,
                 (H - ui.line(UiText::BODY)) / 2, (int)i == open_menu ? 0x101114 : 0xd6d8dc);
     }
+    // the notes, from the right edge inwards, so the longest menu title cannot push them off
+    float rx = (float)w - pad;
+    // not past the titles: a long name would otherwise be drawn over the last menu
+    const float left_stop = menus.empty() ? 0.0f
+        : (float)(menus.back().title_rect.x + menus.back().title_rect.w) + pad * 2;
+    for (const auto &n : notes) {
+        if (n.text.empty()) continue;
+        const float tw = ui.width(UiText::BODY, n.text);
+        const float bw = tw + (n.boxed ? pad * 2 : 0);
+        if (rx - bw < left_stop) break;               // no room left: leave the rest out
+        rx -= bw;
+        const float ty = (H - ui.line(UiText::BODY)) / 2;
+        if (n.boxed) {
+            fill(R, { (int)rx, 3, (int)bw, H - 7 }, n.colour);
+            ui.draw(UiText::BODY, n.text, rx + pad, ty, 0x101114);
+        } else {
+            ui.draw(UiText::BODY, n.text, rx, ty, n.colour);
+        }
+        rx -= pad * 1.5f;
+    }
+
     if (open_menu < 0 || open_menu >= (int)menus.size()) { panel_rect = {0,0,0,0}; return; }
 
     const Menu &m = menus[open_menu];

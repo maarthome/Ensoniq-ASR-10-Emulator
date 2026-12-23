@@ -410,6 +410,30 @@ static void redraw(Asr10X11UI *ui, bool full) {
         }
     }
 
+    // what the machine is doing, at the right-hand end of the bar, as the MOD interface
+    // shows it: whether fast disk access is on, and which device is selected with what in it
+    ui->bar.notes.clear();
+    {
+        char buf[4096] = {0};
+        const int dev = ui->api->current_device ? ui->api->current_device(ui->plugin) : -2;
+        if (dev >= -1) {
+            std::string tag, name;
+            if (dev == -1) {
+                tag = "FLOPPY";
+                ui->api->floppy_path(ui->plugin, buf, sizeof buf);
+            } else {
+                tag = "SCSI " + std::to_string(dev);
+                ui->api->scsi_bus(ui->plugin, dev, buf, sizeof buf);
+            }
+            name = std::filesystem::u8path(buf).stem().u8string();
+            if (name.size() > 18) name = name.substr(0, 17) + "\u2026";
+            ui->bar.notes.push_back({ tag + (name.empty() ? " empty" : " " + name),
+                                      0x9aa0a6, false });
+        }
+        if (ui->api->fast_disk && ui->api->fast_disk(ui->plugin))
+            ui->bar.notes.push_back({ "FAST DISK", dc.accent, true });
+    }
+
     ui->bar.draw(ui->R, ui->text, ui->w, dc.accent, ui->mouse_x, ui->mouse_y);
 
     if (!ui->status.empty() && now_ms() - ui->status_t < 4000) {

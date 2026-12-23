@@ -23,11 +23,20 @@ struct Menu {
     SDL_Rect title_rect{};        // filled in by draw()
 };
 
+// Something shown at the right-hand end of the bar rather than a menu: what the machine is
+// doing, as the MOD interface shows it too.
+struct BarNote {
+    std::string text;
+    uint32_t colour = 0xd6d8dc;
+    bool boxed = false;           // drawn in a filled box, for something that is switched on
+};
+
 class MenuBar {
 public:
     static const int CMD_NONE = -1;
 
     std::vector<Menu> menus;
+    std::vector<BarNote> notes;   // right-aligned, in order from the right edge inwards
     int open_menu = -1;           // which title is pulled down
     int open_sub = -1;            // which item of it has its submenu open
 

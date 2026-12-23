@@ -40,4 +40,9 @@ struct Asr10UiIface {
     void   (*module_dir)(LV2_Handle, char *buf, size_t cap);   // the .lv2 bundle
     size_t (*machine_state)(LV2_Handle, uint8_t *buf, size_t cap);    // returns the size it needs
     void   (*restore_state)(LV2_Handle, const char *floppy, const uint8_t *machine, size_t n);
+
+    // ---- what the menu bar shows on its right. Added after the rest, so the table only
+    // grows at the end.
+    bool   (*fast_disk)(LV2_Handle);        // is fast disk access on
+    int    (*current_device)(LV2_Handle);   // -2 none yet, -1 the floppy drive, else a SCSI ID
 };
