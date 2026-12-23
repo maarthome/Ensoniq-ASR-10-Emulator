@@ -1,0 +1,5 @@
+# Batch files must keep CRLF wherever they are checked out: cmd.exe mis-parses goto
+# labels and if blocks in a .bat with Unix line endings, and the usual symptom is the
+# window opening and closing again with nothing printed.
+*.bat text eol=crlf
+*.cmd text eol=crlf
