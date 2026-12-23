@@ -35,6 +35,7 @@ def main():
     ap.add_argument("--entries", type=int, default=39, help="root directory entries to show")
     ap.add_argument("--fat-scan", type=int, default=64, help="blocks to scan looking for the table")
     a = ap.parse_args()
+    a.image = os.path.expanduser(a.image)      # the shell does this on Linux, not on Windows
 
     with open(a.image, "rb") as f:
         head = f.read(BLK * max(8, a.fat_scan))

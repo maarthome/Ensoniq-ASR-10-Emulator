@@ -49,6 +49,12 @@ def type_name(t):
             4: "song", 5: "sequence", 6: "effect", 7: "macro"}.get(t, "type %d" % t)
 
 
+def shown(raw):
+    """A name off a disk, safe to print on any console: printable ASCII only."""
+    return "".join(c if 32 <= ord(c) < 127 else " "
+                   for c in raw.decode("latin-1")).strip()
+
+
 def be(b):
     return int.from_bytes(b, "big")
 
@@ -194,7 +200,7 @@ class Volume:
         return None
 
     def names_in(self, first):
-        return {bytes(e[2:14]).decode("latin-1").strip()
+        return {shown(bytes(e[2:14]))
                 for e in self.dir_entries(first) if e[1] not in (T_FREE,)}
 
 
@@ -223,7 +229,7 @@ def floppy_files(fl):
         kind = e[1]
         if kind in (T_FREE, T_PARENT):
             continue
-        name = e[2:14].decode("latin-1").strip()
+        name = shown(e[2:14])
         if not name:
             continue
         out.append({
@@ -296,6 +302,8 @@ def main():
                     help="name each directory after the floppy's own disk label (default) "
                          "or after the image's file name")
     a = ap.parse_args()
+    a.floppydir = os.path.expanduser(a.floppydir)   # the shell does this on Linux, not on Windows
+    a.hd = os.path.expanduser(a.hd)
 
     imgs = sorted(os.path.join(a.floppydir, n) for n in os.listdir(a.floppydir)
                   if os.path.splitext(n)[1].lower() in RAW_EXT)
@@ -314,7 +322,7 @@ def main():
     print("floppies from %s%s\n" % (a.floppydir, "" if a.write else "   (a dry run)"))
 
     root = hd.dir_entries(ROOT_BLOCK)
-    on_drive = [(e[1], e[2:14].decode("latin-1").strip(), be(e[14:16]), be(e[18:22]))
+    on_drive = [(e[1], shown(e[2:14]), be(e[14:16]), be(e[18:22]))
                 for e in root if e[1] != T_FREE]
     slots_free = DIR_ENTRIES - len(on_drive)
     print("already on the drive:")

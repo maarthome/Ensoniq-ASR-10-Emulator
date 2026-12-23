@@ -25,6 +25,12 @@ left exactly as it was.
 `python3 tools/test_ensoniq_copy-CLAUDE.py` formats volumes, puts files on floppies,
 copies them across and reads every block back.
 
+Runs anywhere Python 3.8 or newer does, Windows included - it only opens image files, in
+binary, through `os.path`. On Windows give the paths in full, or with `~`, which the
+tools expand themselves since cmd and PowerShell do not:
+
+    python tools\ensoniq_copy-CLAUDE.py D:\floppies D:\scsi\NEWDRIVE.hd
+
 ## ensoniq_probe-CLAUDE.py
 
 Prints a volume's structure - blocks 0-2, every directory entry, which early blocks are
