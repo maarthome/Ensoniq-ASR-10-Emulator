@@ -65,6 +65,29 @@ def main():
     first_data = format_volume(hd, 8192, "HD0")
     before_free = ec.Volume(hd).free_blocks()
 
+    print("\nthe system blocks, as FORMAT SCSI DRIVE writes them")
+    # checked byte for byte against src/efe_disk.cpp make_scsi_image: a 64 MB image written by
+    # each is identical. These assertions keep the Python side honest without a C++ build.
+    hv = ec.Volume(hd)
+    b1, b2 = hv.rb(1), hv.rb(2)
+    nsys = ec.FAT_START + (8192 + ec.FAT_PER_BLOCK - 1) // ec.FAT_PER_BLOCK
+    ok("block 1 carries the 0x02 marker", b1[0x02] == 0x02, b1[0x02])
+    ok("and the block size", ec.be(b1[0x0A:0x0E]) == ec.BLK, ec.be(b1[0x0A:0x0E]))
+    ok("and the number of blocks", ec.be(b1[0x0E:0x12]) == 8192, ec.be(b1[0x0E:0x12]))
+    ok("and 0xff at 0x1e", b1[0x1E] == 0xFF, hex(b1[0x1E]))
+    ok("and the label then ID", b1[0x1F:0x26] == b"HD0    " and b1[0x26:0x28] == b"ID",
+       b1[0x1F:0x28])
+    ok("block 2 holds the free block count", ec.be(b2[0:4]) == 8192 - nsys,
+       "%d vs %d" % (ec.be(b2[0:4]), 8192 - nsys))
+    ok("and is tagged OS", b2[0x1C:0x1E] == b"OS", b2[0x1C:0x1E])
+    ok("block 1 carries the ASR-10's copy of block 2",
+       b1[0x28:0x28 + 0x28] == b2[0:0x28], "not copied")
+    ok("the root's second sector is tagged DR", hv.rb(4)[0x1FE:0x200] == b"DR")
+    ok("each table block is tagged FB", hv.rb(ec.FAT_START)[0x1FE:0x200] == b"FB")
+    ok("and the system blocks are marked in use",
+       all(hv.fat(b) == ec.F_END for b in range(nsys)) and hv.fat(nsys) == ec.F_FREE)
+    hv.close()
+
     print("\ndry run writes nothing")
     r = subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_copy-CLAUDE.py"), fdir, hd],
                        capture_output=True, text=True)
@@ -148,6 +171,9 @@ def main():
     ok("while the first block is repointed", ec.be(moved[18:22]) >= v3.first_data,
        ec.be(moved[18:22]))
     v3.close()
+
+    ok("the free block count in the header was kept in step",
+       v.free_count() == v.free_blocks(), "%d vs %d" % (v.free_count(), v.free_blocks()))
 
     used = before_free - v.free_blocks()
     want = sum(len(b) for b in list(src_a.values()) + list(src_b.values())) + 4

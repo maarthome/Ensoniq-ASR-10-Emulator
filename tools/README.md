@@ -7,8 +7,15 @@ from block 5, `ceil(total_blocks / 170)` blocks long.
 
 ## ensoniq_mkdrive-CLAUDE.py
 
-Makes a formatted drive image, optionally with the OS on it, in about a second rather than
-the long grind of formatting a large drive inside the emulator.
+Makes a formatted drive image, optionally with the OS on it.
+
+The app already does the formatting part: SCSI > Create Formatted Drive, and New Drive
+Image in the MOD GUI, both through `efe::make_scsi_image`. Use those by preference. This
+tool exists for working on an image from a PC or over ssh, and writes byte for byte what
+that function writes - a 64 MB image from each is identical. It leaves the rest of the
+image sparse rather than writing every block, so it is quick; the app writes the whole
+image on purpose, so that a full disk is found out at once rather than when the ASR-10
+writes to it.
 
     python3 tools/ensoniq_mkdrive-CLAUDE.py NEWDRIVE.hd --mb 128 --label ASRHD \
             --os ~/.lv2/asr10.lv2/floppies/asr10_os_v353.img

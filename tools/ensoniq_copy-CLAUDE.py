@@ -132,6 +132,19 @@ class Volume:
     def set_fat(self, n, v):
         self._fat[n] = v
 
+    def set_free_count(self):
+        """Writes the free block count into block 2, where the format puts it."""
+        b2 = bytearray(self.rb(2))
+        b2[0:4] = put(self.free_blocks(), 4)
+        self.wb(2, bytes(b2))
+        b1 = bytearray(self.rb(1))               # the ASR-10 keeps a copy of it in block 1
+        if b1[0x26:0x28] == b"ID" and b1[0x28 + 0x1C:0x28 + 0x1E] == b"OS":
+            b1[0x28:0x28 + 4] = put(self.free_blocks(), 4)
+            self.wb(1, bytes(b1))
+
+    def free_count(self):
+        return be(self.rb(2)[0:4])
+
     def flush_fat(self):
         """Writes the touched table blocks back, keeping each block's trailing signature."""
         for blk in sorted({n // FAT_PER_BLOCK for n in self._fat}):
@@ -216,38 +229,48 @@ class Volume:
                 for e in self.dir_entries(first) if e[1] not in (T_FREE,)}
 
 
-def format_volume(path, blocks, label):
-    """Writes a blank Ensoniq volume: the device block, an empty root directory and a cleared
-    allocation table with the blocks it occupies marked in use. Leaves block 0 blank, as the
-    machine's own format does, and block 2 alone.
+def format_volume(path, blocks, label, asr=True):
+    """Writes a blank Ensoniq volume, the same system blocks as src/efe_disk.cpp scsi_head(),
+    which is what FORMAT SCSI DRIVE writes: the device block, the OS block, an empty root
+    directory and a cleared allocation table with its own blocks marked in use.
+
+    asr: the ASR-10 records the number of blocks, the EPS-16 Plus the last block number.
 
     Returns the first block of the data area."""
-    fat_blocks = (blocks + FAT_PER_BLOCK - 1) // FAT_PER_BLOCK
-    first_data = FAT_START + fat_blocks
+    nfat = (blocks + FAT_PER_BLOCK - 1) // FAT_PER_BLOCK
+    nsys = FAT_START + nfat                     # blocks 0-4 and the table
+    size_field = blocks if asr else blocks - 1
+    free = size_field - nsys
+
+    head = bytearray(nsys * BLK)
+    dev = memoryview(head)[BLK:2 * BLK]         # block 1: the device block
+    dev[0x02] = 0x02
+    dev[0x0A:0x0E] = put(BLK, 4)
+    dev[0x0E:0x12] = put(size_field, 4)
+    dev[0x1E] = 0xFF
+    dev[0x1F:0x26] = ens_name(label)[:7].encode("latin-1")
+    dev[0x26:0x28] = b"ID"
+
+    osb = memoryview(head)[2 * BLK:3 * BLK]     # block 2: the OS block, with no OS on the disk
+    osb[0:4] = put(free, 4)
+    osb[0x1C:0x1E] = b"OS"
+    if asr:
+        dev[0x28:0x28 + 0x28] = bytes(osb[0:0x28])      # as the ASR-10 writes it
+    else:
+        osb[0x1E:0x22] = put(size_field, 4)
+        osb[0x22:0x26] = put(BLK, 4)
+
+    head[4 * BLK + 0x1FE:4 * BLK + 0x200] = b"DR"       # the empty root directory
+    for k in range(nfat):
+        head[(FAT_START + k) * BLK + 0x1FE:(FAT_START + k) * BLK + 0x200] = b"FB"
+    for b in range(nsys):                               # the system blocks are in use
+        off = (FAT_START + b // FAT_PER_BLOCK) * BLK + (b % FAT_PER_BLOCK) * 3
+        head[off:off + 3] = put(F_END, 3)
+
     with open(path, "wb") as f:
         f.truncate(blocks * BLK)
-
-        b1 = bytearray(BLK)                        # block 1: the device block
-        b1[0x1F:0x1F + 7] = ens_name(label)[:7].encode("latin-1")
-        b1[0x26:0x28] = b"ID"
-        f.seek(BLK)
-        f.write(bytes(b1))
-
-        d2 = bytearray(BLK)                        # the root's second sector
-        d2[-2:] = b"DR"
-        f.seek(4 * BLK)
-        f.write(bytes(d2))
-
-        for i in range(fat_blocks):                # the table: the blocks it covers are in use
-            blk = bytearray(BLK)
-            blk[-2:] = b"FB"
-            for e in range(FAT_PER_BLOCK):
-                n = i * FAT_PER_BLOCK + e
-                if n < first_data:
-                    blk[e * 3:e * 3 + 3] = put(F_END, 3)
-            f.seek((FAT_START + i) * BLK)
-            f.write(bytes(blk))
-    return first_data
+        f.write(bytes(head))
+    return nsys
 
 
 def make_entry(kind, name, length, contiguous, first, filenum=0):
@@ -505,10 +528,11 @@ def main():
              "" if not skipped_here else
              "; %d already on the drive and skipped" % skipped_here))
     if a.write:
+        hd.set_free_count()                     # block 2 records it; keep it true
         print("%d blocks free on the drive, %d directory slots left."
               % (hd.free_blocks(), DIR_ENTRIES - len(hd.dir_entries(ROOT_BLOCK))
                  + sum(1 for e in hd.dir_entries(ROOT_BLOCK) if e[1] == T_FREE)))
-        print("The ASR-10 works out free space from the table, so no count needed fixing.")
+        print("The free block count in the volume's own header was updated to match.")
     else:
         want_slots = to_copy
         print("the drive has %d blocks free and %d directory slots"
