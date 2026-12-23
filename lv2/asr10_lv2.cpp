@@ -860,6 +860,10 @@ static int ui_current_device(LV2_Handle h) {
     return ((Asr10Lv2 *)h)->engine.current_device();
 }
 
+static void ui_new_drive(LV2_Handle h, const char *path, int mb, int id) {
+    schedule((Asr10Lv2 *)h, OP_NEW_DRIVE, id, mb, path);
+}
+
 static const void *extension_data(const char *uri) {
     static const LV2_State_Interface state_iface = { save, restore };
     static const LV2_Worker_Interface worker_iface = { work, nullptr, nullptr };
@@ -869,7 +873,7 @@ static const void *extension_data(const char *uri) {
         ui_volume, ui_data, ui_set_volume, ui_set_data,
         ui_save_floppy, ui_mount, ui_unmount, ui_floppy_path, ui_scsi_bus,
         ui_folder, ui_user_dir, ui_module_dir, ui_machine_state, ui_restore_state,
-        ui_fast_disk, ui_current_device
+        ui_fast_disk, ui_current_device, ui_new_drive
     };
     if (!strcmp(uri, LV2_STATE__interface)) return &state_iface;
     if (!strcmp(uri, LV2_WORKER__interface)) return &worker_iface;

@@ -25,6 +25,7 @@
 #include <chrono>
 
 #include "asr10_engine.h"   // EngineSnapshot only: the engine itself stays in the plug-in's .so
+#include "ports.inc"
 #include "asr10_ui_iface.h"
 #include "rack_offscreen.h"
 #include "display_colours.h"
@@ -39,9 +40,9 @@
 enum Cmd {
     C_OPEN_DISK = 1, C_SAVE_DISK, C_EJECT, C_RESET,
     C_SCREEN_VFD = 10, C_SCREEN_LCD,
-    C_RELOAD_SETTINGS = 20,
+    C_RELOAD_SETTINGS = 20, C_FAST_DISK,
     C_FLOPPY_PAGE = 30, C_FLOPPY_FOLDER,
-    C_SCSI_PAGE = 40, C_SCSI_FOLDER, C_SCSI_LIBRARY,
+    C_SCSI_PAGE = 40, C_SCSI_FOLDER, C_SCSI_LIBRARY, C_SCSI_NEW_DRIVE,
     C_STATE_FOLDER = 50,
     C_COLOUR_0 = 100,          // + index in DISPLAY_COLOURS
     C_STATE_SAVE_0 = 200,      // + slot 0..7
@@ -132,6 +133,10 @@ struct Asr10X11UI {
     SDL_Texture *panel_tex = nullptr;
     UiText text;
     MenuBar bar;
+    // the host's way in for control ports: the fast disk setting is one, so the host is told
+    // rather than the engine being changed behind its back
+    LV2UI_Write_Function write = nullptr;
+    LV2UI_Controller controller = nullptr;
     FloppyPage floppy;
     ScsiPage scsi;
     int page = 0;                 // 0 none, 1 floppy, 2 scsi
@@ -179,6 +184,11 @@ static void build_menus(Asr10X11UI *ui) {
     set.items.push_back({ "Audio device and buffer: the host's", -2, false, true });
     set.items.push_back({ "", -1 });
     set.items.push_back({ "Reload settings from the app", C_RELOAD_SETTINGS });
+    set.items.push_back({ "", -1 });
+    // the machine reads its disks ahead when this is on; it is a control port, so the host
+    // is told rather than the engine being poked behind its back
+    set.items.push_back({ "Fast disk access", C_FAST_DISK,
+                          ui->api->fast_disk && ui->api->fast_disk(ui->plugin), false });
     ui->bar.menus.push_back(set);
 
     Menu oex{ "OEX", {} };
@@ -197,6 +207,8 @@ static void build_menus(Asr10X11UI *ui) {
     sc.items.push_back({ "SCSI Drives...", C_SCSI_PAGE });
     sc.items.push_back({ "Choose Folder...", C_SCSI_FOLDER });
     sc.items.push_back({ "Choose Drive Library...", C_SCSI_LIBRARY });
+    sc.items.push_back({ "", -1 });
+    sc.items.push_back({ "New Drive Image...", C_SCSI_NEW_DRIVE });
     ui->bar.menus.push_back(sc);
 
     Menu st{ "States", {} };
@@ -271,6 +283,59 @@ static void do_command(Asr10X11UI *ui, int cmd) {
         case C_SCREEN_VFD: ui->lcd = 0; ui->need_full = true; build_menus(ui); break;
         case C_SCREEN_LCD: ui->lcd = 1; ui->need_full = true; build_menus(ui); break;
         case C_RELOAD_SETTINGS: ui->api->check_settings(ui->plugin); say(ui, "Settings reloaded"); break;
+
+        case C_FAST_DISK: {
+            const bool on = ui->api->fast_disk && ui->api->fast_disk(ui->plugin);
+            if (ui->write && ui->controller) {
+                const float v = on ? 0.0f : 1.0f;
+                ui->write(ui->controller, P_FAST_DISK, sizeof v, 0, &v);
+                say(ui, on ? "Fast disk access off" : "Fast disk access on");
+            } else {
+                say(ui, "The host is not taking control changes from this interface");
+            }
+            break;
+        }
+
+        case C_SCSI_NEW_DRIVE: {
+            if (!ui->api->new_drive) { say(ui, "This plug-in cannot make drives"); break; }
+            char folder[4096] = {0};
+            ui->api->folder(ui->plugin, 2, folder, sizeof folder);      // the drives folder
+            if (!folder[0]) { say(ui, "No drives folder is set"); break; }
+            std::string name = run_dialog(
+                "zenity --entry --title=\"New Drive Image\" "
+                "--text=\"Name for the new drive\" --entry-text=NEWDRIVE 2>/dev/null");
+            if (name.empty())
+                name = run_dialog("kdialog --inputbox \"Name for the new drive\" NEWDRIVE "
+                                  "2>/dev/null");
+            if (name.empty()) break;                                    // cancelled
+            std::string mb = run_dialog(
+                "zenity --entry --title=\"New Drive Image\" "
+                "--text=\"Size in MB, 50 to 2048\" --entry-text=150 2>/dev/null");
+            if (mb.empty())
+                mb = run_dialog("kdialog --inputbox \"Size in MB, 50 to 2048\" 150 2>/dev/null");
+            if (mb.empty()) break;
+            const int size = atoi(mb.c_str());
+            if (size < 50 || size > 2048) { say(ui, "A drive is 50 to 2048 MB"); break; }
+            if (std::filesystem::u8path(name).extension().empty()) name += ".hd";
+            const std::string path =
+                (std::filesystem::u8path(folder) / std::filesystem::u8path(name)).u8string();
+            std::error_code ec;
+            if (std::filesystem::exists(std::filesystem::u8path(path), ec)) {
+                say(ui, name + " already exists");
+                break;
+            }
+            int id = -1;                                                // the first free ID
+            for (int i = 0; i < 7; ++i) {
+                if (i == 3) continue;                                   // the machine's own
+                char b[4096] = {0};
+                ui->api->scsi_bus(ui->plugin, i, b, sizeof b);
+                if (!b[0]) { id = i; break; }
+            }
+            if (id < 0) { say(ui, "No free SCSI ID"); break; }
+            ui->api->new_drive(ui->plugin, path.c_str(), size, id);
+            say(ui, "Making " + name + " on SCSI " + std::to_string(id) + "...");
+            break;
+        }
         case C_FLOPPY_PAGE:
             ui->floppy.set_folder(page_folder(ui->api, ui->plugin, 0, "floppies"));
             ui->floppy.set_labels_folder(iface_str(ui->api, ui->plugin, 3));
@@ -505,9 +570,11 @@ static void release(Asr10X11UI *ui) {
 // ------------------------------------------------------------------ LV2 UI
 
 static LV2UI_Handle instantiate(const LV2UI_Descriptor *, const char *, const char *,
-                                LV2UI_Write_Function, LV2UI_Controller,
+                                LV2UI_Write_Function write, LV2UI_Controller controller,
                                 LV2UI_Widget *widget, const LV2_Feature *const *features) {
     auto *ui = new Asr10X11UI();
+    ui->write = write;
+    ui->controller = controller;
     const LV2_Extension_Data_Feature *ext = nullptr;
 
     for (int i = 0; features && features[i]; ++i) {

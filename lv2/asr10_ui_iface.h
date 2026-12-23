@@ -45,4 +45,9 @@ struct Asr10UiIface {
     // grows at the end.
     bool   (*fast_disk)(LV2_Handle);        // is fast disk access on
     int    (*current_device)(LV2_Handle);   // -2 none yet, -1 the floppy drive, else a SCSI ID
+
+    // Makes a formatted drive of mb megabytes and mounts it on the given SCSI ID, through
+    // the same worker the MOD interface uses, so it does not hold up the interface. The
+    // drive appears in the SCSI page when it is done.
+    void   (*new_drive)(LV2_Handle, const char *path, int mb, int id);
 };
