@@ -65,6 +65,21 @@ sector that gave trouble. The second flattens that into a plain `.img` that the 
 tools read. Both files are kept. A disk takes a minute or two, and noise from the drive is
 normal.
 
+### If you end up with a .dsk
+
+SAMdisk writes its own container by default, and a file that starts with the words
+`EXTENDED CPC DSK File` is that, not a plain image — renaming it to `.img` changes
+nothing. It is the right thing to read into, because it records what was found on every
+track, but the ASR-10 tools want plain sectors. Unwrap it on the Pi or any machine with
+Python:
+
+```bash
+python3 ensoniq_fromdsk-CLAUDE.py CEES.dsk CEES.img
+```
+
+That reports the geometry it found, names any sector the controller flagged, and says
+whether the result is a whole disk and what the volume is called.
+
 ## 5. Check the result before trusting it
 
 The script checks the image size for you, because a short read is dangerous: the volume

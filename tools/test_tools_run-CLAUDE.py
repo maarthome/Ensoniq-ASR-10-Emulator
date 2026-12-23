@@ -217,6 +217,57 @@ def main():
     r = run(mg, paths[0], "-o", out)
     ok("one read alone is refused", r.returncode != 0, (r.stdout + r.stderr)[-80:])
 
+    # unwrapping a SAMdisk .dsk: sectors in order, a flagged one zero-filled not dropped
+    def edsk(ncyl, nside, nsec, bad=()):
+        tsize = 0x100 + nsec * 512
+        h = bytearray(0x100)
+        h[0:34] = b"EXTENDED CPC DSK File\r\nDisk-Info\r\n"
+        h[0x22:0x30] = b"test" + b" " * 10
+        h[0x30], h[0x31] = ncyl, nside
+        for i in range(ncyl * nside):
+            h[0x34 + i] = tsize // 256
+        out = bytearray(h)
+        for c in range(ncyl):
+            for sd in range(nside):
+                t = bytearray(tsize)
+                t[0:12] = b"Track-Info\r\n"
+                t[0x10], t[0x11], t[0x14], t[0x15] = c, sd, 2, nsec
+                for sec in range(nsec):
+                    sid = nsec - 1 - sec          # stored out of order on purpose
+                    e = 0x18 + sec * 8
+                    t[e:e + 4] = bytes([c, sd, sid, 2])
+                    if (c, sd, sid) in bad:
+                        t[e + 4] = 0x20           # ST1: data error
+                    t[e + 6:e + 8] = (512).to_bytes(2, "little")
+                    at = 0x100 + sec * 512
+                    t[at:at + 512] = bytes([(c * 100 + sd * 10 + sid) % 256]) * 512
+                out += t
+        return bytes(out)
+
+    fd = os.path.join(HERE, "ensoniq_fromdsk-CLAUDE.py")
+    src = os.path.join(tmp, "t.dsk")
+    dst = os.path.join(tmp, "t.img")
+    open(src, "wb").write(edsk(80, 2, 10))
+    r = run(fd, src, dst)
+    ok("a clean .dsk converts to a whole EPS image",
+       r.returncode == 0 and "819200 bytes" in r.stdout
+       and "every sector read cleanly" in r.stdout, r.stdout[-200:])
+    got = open(dst, "rb").read()
+    ok("sectors come out ordered by cylinder, head then sector number",
+       got[0] == 0 and got[512] == 1 and got[10 * 512] == 10 and got[20 * 512] == 100,
+       [got[0], got[512], got[10 * 512], got[20 * 512]])
+
+    open(src, "wb").write(edsk(80, 2, 10, bad={(3, 1, 4)}))
+    r = run(fd, src, dst)
+    ok("a flagged sector is reported and zero-filled, not dropped",
+       "1 sector(s) the controller flagged" in r.stdout and "c3h1s4" in r.stdout
+       and len(open(dst, "rb").read()) == 819200, r.stdout[-200:])
+
+    open(src, "wb").write(b"not a dsk at all" + bytes(500))
+    r = run(fd, src, dst)
+    ok("a file that is not a .dsk is refused", r.returncode != 0,
+       (r.stdout + r.stderr)[-80:])
+
     print("\n%s" % ("all passed" if not fails else "FAILED: " + ", ".join(fails)))
     return 1 if fails else 0
 

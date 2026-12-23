@@ -147,3 +147,15 @@ still missing and which files need them - so you can see whether another pass is
 or the disk is done. The reader leaves a `.lost` list beside each image naming the sectors
 it could not get, and the merge uses it to tell a block that is blank on the disk from one
 the drive refused.
+
+### `ensoniq_fromdsk-CLAUDE.py` - SAMdisk .dsk to a plain image
+
+SAMdisk writes a CPC DSK container by default: sector data wrapped in per-track headers
+recording what it found. This unwraps it into the plain image the other tools read.
+
+    python3 ensoniq_fromdsk-CLAUDE.py CEES.dsk CEES.img
+
+Sectors come out ordered by cylinder, head then sector number. A sector the controller
+flagged, and a track that read as nothing at all, are filled with blanks rather than
+dropped, so nothing after them shifts - and both are named in the report, with the
+geometry and the volume label, so a bad read cannot pass for a good one.
