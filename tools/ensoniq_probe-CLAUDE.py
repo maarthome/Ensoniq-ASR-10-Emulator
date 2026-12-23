@@ -11,6 +11,7 @@ than guessed at.
     python3 tools/ensoniq_probe.py "/home/pistomp/.lv2/asr10.lv2/scsi/CDR-03.iso"
     python3 tools/ensoniq_probe.py "...NEWDRIVE.hd" --entries 12
 """
+import os
 import argparse
 import sys
 
