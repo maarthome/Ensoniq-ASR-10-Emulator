@@ -5,6 +5,21 @@ Host-side tools for Ensoniq volumes. Both read the published layout (Gary Gieble
 39 entries of 26 bytes at blocks 3-4, and a block allocation table of 3-byte entries
 from block 5, `ceil(total_blocks / 170)` blocks long.
 
+## ensoniq_mkdrive-CLAUDE.py
+
+Makes a formatted drive image, optionally with the OS on it, in about a second rather than
+the long grind of formatting a large drive inside the emulator.
+
+    python3 tools/ensoniq_mkdrive-CLAUDE.py NEWDRIVE.hd --mb 128 --label ASRHD \
+            --os ~/.lv2/asr10.lv2/floppies/asr10_os_v353.img
+
+It writes what the machine's format writes: the device block with the label and the ID
+signature, an empty root, and a cleared table with its own blocks marked in use. Block 0
+is left blank, as the ASR-10's format leaves it, and block 2 alone. What it cannot promise
+is that the machine boots from it - the OS is copied across as a file. If a drive made
+here will not boot, format in the ASR-10 (COMMAND, SYSTEM-MIDI, FORMAT SCSI DRIVE, which
+offers COPY OS TO SCSI DRIVE afterwards). It refuses to touch a file that already exists.
+
 ## ensoniq_copy-CLAUDE.py
 
 Copies whole floppies into a hard disk image, one directory per floppy, named after the

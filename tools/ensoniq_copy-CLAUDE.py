@@ -47,9 +47,14 @@ RAW_EXT = (".img", ".ede", ".eda")
 # The published type list (Giebler), with the extended codes the EPS-16 Plus and ASR-10 add
 # for their own bank and sequence formats.
 def type_name(t):
+    # 1-9 and 22-27 are the published list; 28 and 30 are named in the EPSm notes. 29, 32 and
+    # 33 are not in either, and are read off a real ASR-10 library, where type 29 files are the
+    # songs beside each bank, 32 is the OS and 33 the effects beside the tutorial banks.
     return {1: "OS", 2: "dir", 3: "instrument", 4: "bank", 5: "sequence", 6: "song",
             7: "sysex", 8: "parent", 9: "macro",
-            23: "bank 16+", 28: "sequence ASR", 30: "bank ASR"}.get(t, "type %d" % t)
+            23: "bank 16+", 24: "effect 16+", 25: "sequence 16+", 26: "song 16+", 27: "OS 16+",
+            28: "sequence ASR", 29: "song ASR", 30: "bank ASR", 32: "OS ASR",
+            33: "effect ASR"}.get(t, "type %d" % t)
 
 
 def is_bank(t):
@@ -209,6 +214,40 @@ class Volume:
     def names_in(self, first):
         return {shown(bytes(e[2:14]))
                 for e in self.dir_entries(first) if e[1] not in (T_FREE,)}
+
+
+def format_volume(path, blocks, label):
+    """Writes a blank Ensoniq volume: the device block, an empty root directory and a cleared
+    allocation table with the blocks it occupies marked in use. Leaves block 0 blank, as the
+    machine's own format does, and block 2 alone.
+
+    Returns the first block of the data area."""
+    fat_blocks = (blocks + FAT_PER_BLOCK - 1) // FAT_PER_BLOCK
+    first_data = FAT_START + fat_blocks
+    with open(path, "wb") as f:
+        f.truncate(blocks * BLK)
+
+        b1 = bytearray(BLK)                        # block 1: the device block
+        b1[0x1F:0x1F + 7] = ens_name(label)[:7].encode("latin-1")
+        b1[0x26:0x28] = b"ID"
+        f.seek(BLK)
+        f.write(bytes(b1))
+
+        d2 = bytearray(BLK)                        # the root's second sector
+        d2[-2:] = b"DR"
+        f.seek(4 * BLK)
+        f.write(bytes(d2))
+
+        for i in range(fat_blocks):                # the table: the blocks it covers are in use
+            blk = bytearray(BLK)
+            blk[-2:] = b"FB"
+            for e in range(FAT_PER_BLOCK):
+                n = i * FAT_PER_BLOCK + e
+                if n < first_data:
+                    blk[e * 3:e * 3 + 3] = put(F_END, 3)
+            f.seek((FAT_START + i) * BLK)
+            f.write(bytes(blk))
+    return first_data
 
 
 def make_entry(kind, name, length, contiguous, first, filenum=0):

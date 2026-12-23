@@ -25,34 +25,8 @@ def ok(what, cond, extra=""):
         fails.append(what)
 
 
-def format_volume(path, blocks, label):
-    """A blank Ensoniq volume, as the machine's own format leaves one."""
-    fat_blocks = (blocks + FPB - 1) // FPB
-    first_data = FAT_START + fat_blocks
-    with open(path, "wb") as f:
-        f.truncate(blocks * BLK)
-
-        f.seek(BLK)                                   # block 1: the volume
-        b1 = bytearray(BLK)
-        b1[0x1F:0x1F + 7] = label.ljust(7)[:7].encode()
-        b1[0x26:0x28] = b"ID"
-        f.write(bytes(b1))
-
-        f.seek(4 * BLK)                               # the root's second sector
-        d2 = bytearray(BLK)
-        d2[-2:] = b"DR"
-        f.write(bytes(d2))
-
-        for i in range(fat_blocks):                   # the table: blocks 0..first_data-1 reserved
-            blk = bytearray(BLK)
-            blk[-2:] = b"FB"
-            for e in range(FPB):
-                n = i * FPB + e
-                if n < first_data:
-                    blk[e * 3:e * 3 + 3] = (1).to_bytes(3, "big")
-            f.seek((FAT_START + i) * BLK)
-            f.write(bytes(blk))
-    return first_data
+# the volume formatter under test is the module's own, so this cannot drift from it
+format_volume = ec.format_volume
 
 
 def add_file(path, name, kind, nblocks, fill):
@@ -212,6 +186,47 @@ def main():
        len(names) == 4 and len(set(names)) == 4, names)
     v2.close()
     v.close()
+
+    print("\nmaking a drive with the OS on it")
+    osfl = os.path.join(tmp, "os.img")
+    format_volume(osfl, 3200, "OS-V350")
+    ov = ec.Volume(osfl, write=True)
+    ob = ov.alloc(12)
+    for i, b in enumerate(ob):
+        ov.wb(b, bytes([0x4F, i & 0xFF]) * 256)
+    ov.chain(ob[0], ob)
+    ov.put_entry(ec.ROOT_BLOCK, 0, ec.make_entry(32, "ASR-10 OS", 12, 12, ob[0]))
+    ov.flush_fat(); ov.close()
+
+    made = os.path.join(tmp, "MADE.hd")
+    r = subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_mkdrive-CLAUDE.py"),
+                        made, "--mb", "8", "--label", "ASRHD", "--os", osfl],
+                       capture_output=True, text=True)
+    ok("it makes one", r.returncode == 0 and os.path.exists(made), r.stderr.strip())
+    mv = ec.Volume(made)
+    ok("the volume is an Ensoniq one", mv.is_ensoniq())
+    ok("with the label asked for", mv.label() == "ASRHD", mv.label())
+    ok("and the size asked for", mv.total == 8 * 1024 * 1024 // ec.BLK, mv.total)
+    first = [e for e in mv.dir_entries(ec.ROOT_BLOCK) if e[1] != ec.T_FREE]
+    ok("the OS is the first thing in its root",
+       len(first) == 1 and first[0][1] == 32 and ec.shown(bytes(first[0][2:14])) == "ASR-10 OS",
+       first and (first[0][1], ec.shown(bytes(first[0][2:14]))))
+    osblocks = mv.follow(ec.be(first[0][18:22]), ec.be(first[0][14:16]))
+    ok("its blocks are all there and contiguous",
+       len(osblocks) == 12 and ec.contiguous_from(osblocks) == 12, osblocks)
+    ov2 = ec.Volume(osfl)
+    ok("and identical to the floppy's copy, block for block",
+       all(mv.rb(d) == ov2.rb(sb) for sb, d in zip(ob, osblocks)))
+    ov2.close()
+    ok("the drive is immediately usable: a floppy copies onto it",
+       subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_copy-CLAUDE.py"),
+                       fdir, made, "--write"], capture_output=True).returncode == 0)
+    mv.close()
+
+    r = subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_mkdrive-CLAUDE.py"),
+                        made, "--mb", "8"], capture_output=True, text=True)
+    ok("and it will not overwrite a drive that already exists",
+       r.returncode != 0 and "already exists" in (r.stdout + r.stderr), r.stdout)
 
     print("\nrefusals")
     plain = os.path.join(tmp, "notensoniq.hd")
