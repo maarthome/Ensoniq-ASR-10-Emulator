@@ -102,6 +102,8 @@
 }
 .mod-asr10 .asr10-foot button:hover { background: #3f8fd0; color: #fff; }
 .mod-asr10 .asr10-id { width: 44px; color: #93d2f5; }
+.mod-asr10 .asr10-kind { width: 34px; color: #8d9298; font-size: 10px; align-self: center; }
+.mod-asr10 .asr10-row:hover .asr10-kind { color: #e6f2fb; }
 .mod-asr10 .asr10-empty { padding: 14px 12px; color: #8d9298; }
 
 .mod-asr10 .asr10-face {

@@ -128,7 +128,7 @@ function (event, funcs) {
       String(text || '').split('\n').forEach(function (line) {
         if (!line) return;
         var f = line.split('\t');
-        if (f.length >= 2) out.push({ name: f[0], path: f[1], size: f[2] || 0 });
+        if (f.length >= 2) out.push({ name: f[0], path: f[1], size: f[2] || 0, kind: f[3] || '' });
       });
       return out;
     }
@@ -438,7 +438,7 @@ function (event, funcs) {
         'Keep it to 1024 MB or less: an Ensoniq drive tops out around 2 GB, and a drive at ' +
         'that edge reports itself write protected instead of formatting.'));
       var nf = $('<div class="asr10-foot"></div>').appendTo(box);
-      var nameIn = $('<input type="text">').val('NEWDRIVE.img').appendTo(nf);
+      var nameIn = $('<input type="text">').val('NEWDRIVE.hd').appendTo(nf);
       var sizeIn = $('<input type="number" min="1" max="1024" step="1">')
         .attr('list', 'asr10-sizes').val(100).css('flex', '0 0 90px').appendTo(nf);
       var list = $('<datalist id="asr10-sizes"></datalist>').appendTo(nf);
@@ -455,7 +455,9 @@ function (event, funcs) {
         e.preventDefault(); e.stopPropagation();
         var nm = (nameIn.val() || '').trim();
         if (!nm) return;
-        if (!/\.[A-Za-z0-9]+$/.test(nm)) nm += '.img';
+        // always a hard disk, and the name says it: the type is then never in doubt,
+        // however the image is mounted later
+        if (!/\.[A-Za-z0-9]+$/.test(nm)) nm += '.hd';
         var dir = (m.dirs.drive || '').replace(/\/+$/, '');
         var mb = parseInt(sizeIn.val(), 10);
         if (!(mb > 0)) { m.status = 'Give the new drive a size in MB'; render(); return; }
@@ -519,28 +521,18 @@ function (event, funcs) {
         'No drive images in ' + (m.dirs.drive || 'the SCSI folder')));
     m.drives.forEach(function (d) {
       $('<div class="asr10-row"></div>')
+        .append($('<span class="asr10-kind"></span>').text(d.kind))
         .append($('<span></span>').text(d.name))
         .append($('<span class="asr10-sz"></span>').text(MENU.size(d.size)))
         .on('mousedown', function (e) {
           e.preventDefault(); e.stopPropagation();
-          MENU.cmd(f, 'mount:' + sel.val() + ':' + tsel.val() + '\t' + d.path);
-          m.status = 'Mounted ' + d.name + ' on ID ' + sel.val() +
-                     (tsel.val() === '0' ? ' as a hard disk'
-                      : tsel.val() === '1' ? ' as a CD-ROM' : '');
+          MENU.cmd(f, 'mount:' + sel.val() + '\t' + d.path);
+          m.status = 'Mounted ' + d.name + ' on ID ' + sel.val();
           render();
         }).appendTo(body);
     });
     var sf = $('<div class="asr10-foot"></div>').appendTo(box);
     sel.appendTo(sf);
-    // The guess reads the file, and it calls a drive formatted in the emulator a CD-ROM:
-    // real hardware writes its maker and model into block 0 and the emulator leaves it
-    // empty, which is what an Ensoniq CD-ROM looks like. A CD mounts read-only, so the
-    // machine reports the disk write protected. Saying "Hard disk" settles it.
-    var tsel = $('<select></select>').appendTo(sf);
-    [['-1', 'Type: from the file'], ['0', 'Type: hard disk'], ['1', 'Type: CD-ROM']]
-      .forEach(function (o) {
-        tsel.append($('<option></option>').attr('value', o[0]).text(o[1]));
-      });
     $('<button>Rescan</button>').on('mousedown', function (e) {
       e.preventDefault(); e.stopPropagation(); MENU.cmd(f, 'rescanDrives');
     }).appendTo(sf);

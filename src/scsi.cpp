@@ -63,6 +63,16 @@ uint32_t scsi_raw_cd_offset(const std::string &path) {
 }
 
 ScsiDevice::Type scsi_guess_type(const std::string &path) {
+    // ".hd" says what it is and is believed before the file is read at all. Reading it
+    // cannot tell a drive formatted in the emulator from an Ensoniq CD-ROM: both have an
+    // Ensoniq volume in block 1 and nothing in block 0, because the maker and model the
+    // ASR-10 writes there during a format come from a real drive's INQUIRY. Guessing CD
+    // mounts the drive read-only and the machine reports it write protected.
+    {
+        std::string e = std::filesystem::u8path(path).extension().u8string();
+        for (char &c : e) c = (char)tolower((unsigned char)c);
+        if (e == ".hd") return ScsiDevice::HD;
+    }
     if (scsi_raw_cd_offset(path)) return ScsiDevice::CD;
     std::vector<uint8_t> h;
     if (scsi_image_head(path, h, 0x8006)) {

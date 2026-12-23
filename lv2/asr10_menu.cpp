@@ -7,6 +7,7 @@
 #include <system_error>
 
 #include "hfe_image.h"
+#include "scsi.h"
 
 namespace fs = std::filesystem;
 
@@ -19,7 +20,7 @@ std::string lower(std::string s) {
 
 // The extensions src/scsi_page.cpp accepts for a drive image, kept in step with it.
 bool drive_ext(const std::string &e) {
-    static const char *const X[] = { ".img", ".hda", ".hds", ".hdi", ".hdd", ".iso",
+    static const char *const X[] = { ".hd", ".img", ".hda", ".hds", ".hdi", ".hdd", ".iso",
                                      ".cdr", ".toast", ".raw", ".dsk", ".ima", ".bin", ".scsi" };
     for (const char *x : X)
         if (e == x) return true;
@@ -29,6 +30,7 @@ bool drive_ext(const std::string &e) {
 struct Entry {
     std::string name, path;
     uintmax_t size = 0;
+    const char *kind = "";      // "HD" or "ROM", so the page can show which it is
 };
 
 std::string scan(const std::string &folder, bool floppies) {
@@ -49,6 +51,7 @@ std::string scan(const std::string &folder, bool floppies) {
         e.path = it->path().u8string();
         e.size = it->file_size(ec);
         if (ec) { e.size = 0; ec.clear(); }
+        if (!floppies) e.kind = scsi_guess_type(e.path) == ScsiDevice::CD ? "ROM" : "HD";
         out.push_back(std::move(e));
         if (out.size() >= 2000) break;   // the page cannot show more than this usefully
     }
@@ -66,6 +69,8 @@ std::string scan(const std::string &folder, bool floppies) {
         s += e.path;
         s += '\t';
         s += std::to_string((unsigned long long)e.size);
+        s += '\t';
+        s += e.kind;
         s += '\n';
     }
     return s;

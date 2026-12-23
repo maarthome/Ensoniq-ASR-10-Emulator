@@ -138,10 +138,15 @@ ok('choosing a disk inserts it by full path',
 
 // ---- SCSI
 ev({ type: 'change', uri: 'x#scsiBus', value: '0\t/srv/disks/BIG.img\n1\t\n2\t\n3\t\n4\t\n5\t\n6\t\n7\t\n' });
-ev({ type: 'change', uri: 'x#driveList', value: 'SPARE.img\t/srv/disks/SPARE.img\t104857600\n' });
+ev({ type: 'change', uri: 'x#driveList',
+     value: 'SPARE.hd\t/srv/disks/SPARE.hd\t104857600\tHD\n' +
+            'OLDCD.iso\t/srv/disks/OLDCD.iso\t41943040\tROM\n' });
 clickTitle('SCSI'); clickItem('SCSI Drives');
 const srows = icon.find('.asr10-dialog .asr10-row');
-ok('the SCSI page shows the mounted drive and the spare', srows.length === 2, srows.length);
+ok('the SCSI page shows the mounted drive and both spares', srows.length === 3, srows.length);
+ok('each image says whether it is a hard disk or a CD-ROM',
+   icon.find('.asr10-dialog .asr10-kind').map((i, e) => $(e).text()).get().join(',') === 'HD,ROM',
+   icon.find('.asr10-dialog .asr10-kind').map((i, e) => $(e).text()).get().join(','));
 ok('ID 3 is not offered for mounting (the engine refuses it)',
    icon.find('.asr10-dialog select').first().find('option').filter((i,e)=>$(e).attr('value')==='3').length === 0);
 calls.length = 0;
@@ -150,21 +155,10 @@ ok('clicking a mounted drive unmounts that ID',
    calls.some(c => c[1] === 'command' && /^mount:0\t\|/.test(c[2])), JSON.stringify(calls));
 calls.length = 0;
 icon.find('.asr10-dialog .asr10-row').eq(1).trigger('mousedown');
-ok('clicking a spare mounts it on the first free ID, letting the file decide the type',
-   calls.some(c => c[1] === 'command' && /^mount:1:-1\t\/srv\/disks\/SPARE\.img\|/.test(c[2])),
+ok('clicking a spare mounts it on the first free ID',
+   calls.some(c => c[1] === 'command' && /^mount:1\t\/srv\/disks\/SPARE\.hd\|/.test(c[2])),
    JSON.stringify(calls));
-// a drive the emulator formatted is guessed as a CD and mounts read-only, so the type
-// has to be stateable
-{
-  const dlg = icon.find('.asr10-dialog');
-  const tsel = dlg.find('select').eq(1);
-  ok('the SCSI page offers a type', tsel.find('option').length === 3, tsel.find('option').length);
-  tsel.val('0');
-  calls.length = 0;
-  dlg.find('.asr10-row').eq(1).trigger('mousedown');
-  ok('choosing hard disk says so in the command',
-     calls.some(c => c[1] === 'command' && /^mount:\d+:0\t/.test(c[2])), JSON.stringify(calls));
-}
+
 
 // ---- making a new drive image
 ev({ type: 'change', uri: 'x#driveDir', value: '/srv/disks' });
@@ -179,7 +173,7 @@ calls.length = 0;
 nd.find('button').trigger('mousedown');
 const made = calls.find(c => c[1] === 'command' && c[2].indexOf('newdrive:') === 0);
 ok('Create asks for the image with its ID, size and full path',
-   !!made && /^newdrive:\d+:100\t\/srv\/disks\/NEWDRIVE\.img\|/.test(made[2]),
+   !!made && /^newdrive:\d+:100\t\/srv\/disks\/NEWDRIVE\.hd\|/.test(made[2]),
    made ? made[2] : JSON.stringify(calls));
 // Read it back exactly as asr10_lv2.cpp does - id, then size, then a tab and the path.
 // The two numbers were swapped there while this file only checked the text, so a 100 MB
@@ -191,7 +185,7 @@ if (made) {
   const path = body.slice(body.indexOf('\t') + 1);
   ok('the plug-in reads a usable ID from it', id >= 0 && id < 8 && id !== 3, id);
   ok('the plug-in reads the size, not the ID', mb === 100, mb);
-  ok('and the path survives', path === '/srv/disks/NEWDRIVE.img', path);
+  ok('and the path survives, named as a hard disk', path === '/srv/disks/NEWDRIVE.hd', path);
 }
 
 // ---- View: colour and screen
