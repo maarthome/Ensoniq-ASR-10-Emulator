@@ -56,6 +56,7 @@ def main():
     ap.add_argument("--mb", type=int, default=128, help="size in megabytes (default 128)")
     ap.add_argument("--label", default="DISK000", help="disk label, 7 characters (DISK000)")
     ap.add_argument("--os", help="a floppy image to take the OS file from")
+    ap.add_argument("--os-dir", help="a floppy folder: use the first image in it with an OS")
     a = ap.parse_args()
     a.image = os.path.expanduser(a.image)
 
@@ -63,6 +64,29 @@ def main():
         sys.exit("%s already exists - delete or rename it first" % a.image)
     if a.mb < 1 or a.mb > 8192:
         sys.exit("a drive is 1 to 8192 MB (the 24-bit table addresses no more)")
+
+    if a.os_dir and not a.os:                       # find the OS floppy in a folder
+        d = os.path.expanduser(a.os_dir)
+        if not os.path.isdir(d):
+            sys.exit("%s is not a folder" % d)
+        # Several disks can carry something of an OS type, so they are ranked rather than
+        # the first one taken: the ASR-10's own OS first, then the longest, which is the
+        # real thing rather than a small file that happens to share a type.
+        found = []
+        for n in sorted(os.listdir(d)):
+            if os.path.splitext(n)[1].lower() not in ec.RAW_EXT:
+                continue
+            got, _ = find_os(os.path.join(d, n))
+            if got:
+                entry, data = got
+                found.append((entry[1] == 32, len(data), n, ec.shown(entry[2:14])))
+        if not found:
+            sys.exit("no floppy image in %s holds an OS file" % d)
+        found.sort(reverse=True)
+        if len(found) > 1:
+            print("OS files found: %s" % ", ".join("%s on %s (%d blocks)" % (f[3], f[2], f[1])
+                                                   for f in found))
+        a.os = os.path.join(d, found[0][2])
 
     os_file, why = (None, None)
     if a.os:                                        # read it before creating anything

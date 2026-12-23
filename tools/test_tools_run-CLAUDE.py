@@ -74,6 +74,61 @@ def main():
     ok("the drive maker makes one", r.returncode == 0 and os.path.exists(os.path.join(tmp, "M.hd")),
        (r.stderr or r.stdout).strip().splitlines()[-1:])
 
+    print("\nchoosing the OS to put on a drive")
+    bundle = os.path.join(tmp, "bundle")
+    os.makedirs(os.path.join(bundle, "scsi"))
+    os.makedirs(os.path.join(bundle, "floppies"))
+
+    def disk(path, label, files):
+        ec.format_volume(path, 3200, label)
+        v = ec.Volume(path, write=True)
+        for name, kind, n in files:
+            bl = v.alloc(n)
+            for x in bl:
+                v.wb(x, bytes(512))
+            v.chain(bl[0], bl)
+            v.put_entry(ec.ROOT_BLOCK, v.free_slot(ec.ROOT_BLOCK),
+                        ec.make_entry(kind, name, n, ec.contiguous_from(bl), bl[0]))
+        v.flush_fat()
+        v.close()
+
+    fp = os.path.join(bundle, "floppies")
+    # a decoy of an EPS-era OS type, named so it sorts first, and the real ASR-10 OS
+    disk(os.path.join(fp, "aa-decoy.img"), "DECOY", [("OLD THING", 1, 4)])
+    disk(os.path.join(fp, "asr10_os.img"), "OS-V350", [("ASR-10 OS", 32, 40), ("JM CLAV", 3, 9)])
+    made = os.path.join(tmp, "PICK.hd")
+    r = run(os.path.join(HERE, "ensoniq_mkdrive-CLAUDE.py"), made, "--mb", "50",
+            "--os-dir", fp)
+    ok("the ASR-10's own OS is chosen over a decoy that sorts first",
+       "from asr10_os.img" in r.stdout, r.stdout)
+    ok("and both candidates are named, so the choice is not silent",
+       "OLD THING" in r.stdout and "ASR-10 OS" in r.stdout, r.stdout)
+    pv = ec.Volume(made)
+    first = [e for e in pv.dir_entries(ec.ROOT_BLOCK) if e[1] != ec.T_FREE]
+    ok("and it lands in the root as the OS", len(first) == 1 and first[0][1] == 32,
+       first and first[0][1])
+    pv.close()
+
+    print("\nthe shell script")
+    sh = os.path.join(HERE, "make-asr10-drive-CLAUDE.sh")
+    r = subprocess.run(["bash", "-n", sh], capture_output=True, text=True)
+    ok("it parses", r.returncode == 0, r.stderr.strip())
+    r = subprocess.run(["bash", sh, "-?"], capture_output=True, text=True)
+    ok("-? explains itself", r.returncode == 0 and "SIZE_MB" in r.stdout, r.stdout[:80])
+    r = subprocess.run(["bash", sh, "--bundle", bundle, "FROMSH", "50"],
+                       capture_output=True, text=True)
+    ok("it makes a drive with the OS on it",
+       r.returncode == 0 and os.path.exists(os.path.join(bundle, "scsi", "FROMSH.hd")),
+       (r.stderr or r.stdout).strip()[-120:])
+    ok("naming it without an extension gives a .hd", "FROMSH.hd" in r.stdout, r.stdout[-120:])
+    r = subprocess.run(["bash", sh, "--bundle", bundle, "FROMSH", "50"],
+                       capture_output=True, text=True)
+    ok("and it will not overwrite one that exists",
+       r.returncode != 0 and "already exists" in (r.stdout + r.stderr))
+    r = subprocess.run(["bash", sh, "--bundle", bundle, "TOOSMALL", "10"],
+                       capture_output=True, text=True)
+    ok("a size below 50 MB is refused", r.returncode != 0, r.stdout[-80:])
+
     print("\n%s" % ("all passed" if not fails else "FAILED: " + ", ".join(fails)))
     return 1 if fails else 0
 

@@ -123,7 +123,20 @@ def main():
             who = "track %d" % (t + 1) if t < 8 else "song   "
             if (t < 8 and not (mask >> t) & 1) or f["copy"] or f["unset"] or not f["path"]:
                 continue
-            if f["device"] != 0:                      # only floppy references are moved
+            # A reference already pointing at this drive but at the wrong device is put
+            # right, so running this again with the correct --id recovers from a wrong one.
+            # Without that a mistyped ID could not be undone: the reference would no longer
+            # look like a floppy reference and would be skipped for ever after.
+            if f["device"] != 0 and f["label"] == own_label:
+                if f["device"] == device:
+                    continue                          # already right
+                set_reference(data, t, fib_len, device, own_label, f["path"])
+                lines.append("    %s  %-12s was SCSI %d  ->  SCSI %d, same path"
+                             % (who, "(on this drive)", f["device"] - 1, a.id))
+                touched = True
+                changed += 1
+                continue
+            if f["device"] != 0:                      # another device: not ours to move
                 continue
             src = floppies.get(f["label"])
             if src is None:
