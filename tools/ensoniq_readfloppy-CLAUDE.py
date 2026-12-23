@@ -115,9 +115,20 @@ def main():
         trouble = "stopped at sector %d" % (len(data) // BLK)
     finally:
         os.close(fd)
-        sys.stdout.write("\r" + " " * 78 + "\r")
+        sys.stdout.write("\r" + " " * 100 + "\r")
         sys.stdout.flush()
     print("took %.1f seconds" % (time.monotonic() - t0))
+
+    # Some drives hand back the disk starting at its second sector, so everything arrives
+    # one block early: the device block, which belongs at 1, turns up at 0 and the OS block,
+    # which belongs at 2, at 1. That is a real read of a real disk, so a blank block is put
+    # in front rather than the image being thrown away.
+    shifted = (len(data) > 2 * BLK and data[0x26:0x28] == b"ID"
+               and data[BLK + 0x1C:BLK + 0x1E] == b"OS")
+    if shifted:
+        data = bytearray(BLK) + data
+        print("the drive started at the disk's second sector, so a blank block was put in\n"
+              "front to put everything back where it belongs")
 
     if not data:
         print("nothing could be read.")

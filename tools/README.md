@@ -112,7 +112,10 @@ is an Ensoniq volume.
     python ensoniq_readfloppy-CLAUDE.py A: ASR-DISK.img          (Windows, as Administrator)
     python3 ensoniq_readfloppy-CLAUDE.py /dev/fd0 ASR-DISK.img   (Linux)
 
-It is a plain binary copy - nothing is worked out until the whole image is read. Reads go
+It is a plain binary copy - nothing is worked out until the whole image is read. Some USB
+drives hand the disk back starting at its second sector, so everything arrives one block
+early; that is detected by the device block turning up at 0 and the OS block at 1, and a
+blank block is put in front to put it right. Reads go
 in 64 KB chunks (`--chunk`), because 3200 separate requests are slow on a drive that works
 and slower on one that does not, each waiting for its own retry; where a chunk fails the
 same ground is covered a sector at a time, so a bad sector costs a sector rather than the
