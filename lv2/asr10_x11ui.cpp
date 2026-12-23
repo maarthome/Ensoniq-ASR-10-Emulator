@@ -298,9 +298,12 @@ static void do_command(Asr10X11UI *ui, int cmd) {
 
         case C_SCSI_NEW_DRIVE: {
             if (!ui->api->new_drive) { say(ui, "This plug-in cannot make drives"); break; }
-            char folder[4096] = {0};
-            ui->api->folder(ui->plugin, 2, folder, sizeof folder);      // the drives folder
-            if (!folder[0]) { say(ui, "No drives folder is set"); break; }
+            // the same folder the SCSI page uses: the chosen one, or the bundle's own scsi
+            const std::string folder = page_folder(ui->api, ui->plugin, 2, "scsi");
+            if (folder.empty()) {
+                say(ui, "No drives folder - choose one with SCSI > Choose Folder...");
+                break;
+            }
             std::string name = run_dialog(
                 "zenity --entry --title=\"New Drive Image\" "
                 "--text=\"Name for the new drive\" --entry-text=NEWDRIVE 2>/dev/null");
