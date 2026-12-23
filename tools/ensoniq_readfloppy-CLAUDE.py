@@ -35,6 +35,44 @@ def device_path(name):
     return name
 
 
+def damaged_files(data, lost):
+    """Names the files whose blocks are among the ones the drive would not give.
+
+    A short read is dangerous precisely because it looks like it worked: the volume block,
+    the directory and the first files are all at the start of the disk and come back fine,
+    so the image mounts and lists correctly while a sample near the end is cut in half.
+    Walking the directory and crossing it with the lost sectors turns "256 refused" into
+    the names of the files that cannot be trusted.
+    """
+    gone = set(lost)
+    if not gone:
+        return []
+    hurt, seen, todo = [], set(), [3]                  # the root directory starts at block 3
+    while todo:
+        first = todo.pop()
+        if first in seen or (first + 2) * BLK > len(data):
+            continue
+        seen.add(first)
+        raw = data[first * BLK:(first + 2) * BLK]
+        for i in range(39):
+            e = raw[i * 26:(i + 1) * 26]
+            kind = e[1]
+            if kind == 0:
+                continue
+            name = "".join(chr(c) if 32 <= c < 127 else " " for c in e[2:14]).strip()
+            start = int.from_bytes(e[18:22], "big")
+            length = int.from_bytes(e[14:16], "big")
+            if kind == 2:                              # a subdirectory: look inside it too
+                todo.append(start)
+                continue
+            if not length or start + length > len(data) // BLK:
+                continue
+            missing = sum(1 for b in range(start, start + length) if b in gone)
+            if missing:
+                hurt.append((name, missing, length))
+    return hurt
+
+
 def read_sector(fd, pos, retries):
     """One sector at pos, asked for again up to `retries` times.
 
@@ -203,8 +241,16 @@ def main():
         print("  that is the size of an %s disk" % SIZES[kb])
     if lost:
         off = 1 if shifted else 0
+        placed = [n + off for n in lost]
         print("  %d sector(s) the drive would not give, zero-filled: %s"
-              % (len(lost), ranges([n + off for n in lost])))
+              % (len(lost), ranges(placed)))
+        hurt = damaged_files(data, placed)
+        if hurt:
+            print("\n  DO NOT USE THIS IMAGE AS IT STANDS. These files run through the\n"
+                  "  sectors that did not come back, so they are cut short even though the\n"
+                  "  disk lists them and the image will mount and look right:")
+            for name, missing, length in hurt:
+                print("    %-13s %d of its %d blocks are missing" % (name, missing, length))
 
     ens = len(data) > 2 * BLK and data[BLK + 0x26:BLK + 0x28] == b"ID"
     print("  Ensoniq volume: %s" % ("yes" if ens else "no - the ID mark is not at block 1"))

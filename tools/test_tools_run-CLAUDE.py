@@ -169,6 +169,21 @@ def main():
         os.read, os.lseek = real_read, real_seek
     ok("a sector that never comes back gives up cleanly", chunk is None and err is not None)
 
+    # a short read has to name the files it cut short, and stay quiet on a clean one
+    vol = bytearray(3200 * 512)
+    vol[512 + 0x26:512 + 0x28] = b"ID"
+    ent = bytearray(26)
+    ent[1] = 3                                     # an instrument
+    ent[2:14] = b"BIG SAMPLE  "
+    ent[14:16] = (1000).to_bytes(2, "big")
+    ent[18:22] = (2000).to_bytes(4, "big")
+    vol[3 * 512:3 * 512 + 26] = ent
+    gone = list(range(2944, 3200))
+    hurt = rf.damaged_files(vol, gone)
+    ok("a short read names the file it cut short",
+       hurt and hurt[0][0] == "BIG SAMPLE" and hurt[0][1] == 56, hurt)
+    ok("a clean read says nothing", rf.damaged_files(vol, []) == [])
+
     print("\n%s" % ("all passed" if not fails else "FAILED: " + ", ".join(fails)))
     return 1 if fails else 0
 
