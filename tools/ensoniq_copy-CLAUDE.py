@@ -272,13 +272,15 @@ def multi_part_sets(images):
             groups.setdefault((f["name"], f["type"]), []).append(
                 {"disk": label, "image": os.path.basename(p), **f})
         fl.close()
-    split = {}
+    split, dupes = {}, {}
     for key, parts in groups.items():
-        disks = {q["disk"] for q in parts}
         indexes = {q["index"] for q in parts}
-        if len(disks) > 1 or (len(indexes) > 1) or (len(parts) == 1 and parts[0]["index"] > 1):
-            split[key] = sorted(parts, key=lambda q: (q["index"], q["disk"]))
-    return split
+        ordered = sorted(parts, key=lambda q: (q["index"], q["disk"]))
+        if len(indexes) > 1 and max(indexes) > 0:
+            split[key] = ordered            # different multi-file indexes: one file in parts
+        elif len({q["disk"] for q in parts}) > 1:
+            dupes[key] = ordered            # the same index on several disks: the same file
+    return split, dupes
 
 
 def floppy_files(fl):
@@ -399,15 +401,21 @@ def main():
     # type and differing in the multi-file index. Copying each floppy into a directory of its
     # own puts the parts in different directories, so they are named here before anything is
     # written.
-    split = multi_part_sets(imgs)
+    split, dupes = multi_part_sets(imgs)
     if split:
-        print("instruments in parts across disks:")
+        print("files in parts across disks - one file, split because it did not fit:")
         for (name, kind), parts in sorted(split.items()):
             print("    %-12s %-11s %s" % (name, type_name(kind),
-                  ", ".join("%s part %d%s" % (q["disk"], q["index"],
-                                              " in " + q["dir"] if q["dir"] else "")
-                            for q in parts)))
-        print("    these would land in separate directories, one per floppy\n")
+                  ", ".join("%s part %d" % (q["disk"], q["index"]) for q in parts)))
+        print("    these would land in separate directories, one per floppy")
+    if dupes:
+        print("%sthe same file on more than one disk - copies, not parts:"
+              % ("\n" if split else ""))
+        for (name, kind), parts in sorted(dupes.items()):
+            print("    %-12s %-11s on %s" % (name, type_name(kind),
+                  ", ".join(q["disk"] for q in parts)))
+    if split or dupes:
+        print()
 
     taken = hd.names_in(ROOT_BLOCK)
     free_before = hd.free_blocks()

@@ -90,22 +90,26 @@ def device_text(d):
     return "device %d" % d
 
 
-def resolve(vol, path, base0):
-    """Walks a path of file numbers from the root. Returns what it lands on, or None if it
-    runs into something that is not a directory on the way."""
+def resolve(vol, path):
+    """Walks a path of file numbers from a volume's root.
+
+    The numbers are the file numbers the machine shows in LOAD mode: positions in the
+    directory's listing counted from 1, not block numbers and not raw slot indices. Nothing
+    marks the end of the path, so the walk stops at the first entry that is not a directory -
+    which is what the reference points at. Anything after that in the bank is stale.
+
+    Returns (type, name, how many numbers were used) or None with a reason."""
     cur = ec.ROOT_BLOCK
     for i, n in enumerate(path):
-        idx = n if base0 else n - 1
-        if idx < 0 or idx >= ec.DIR_ENTRIES:
-            return None
-        e = vol.dir_entries(cur)[idx]
+        files = [e for e in vol.dir_entries(cur) if e[1] not in (ec.T_FREE, ec.T_PARENT)]
+        if n < 1 or n > len(files):
+            return None, "wants file %d of %d" % (n, len(files))
+        e = files[n - 1]
         kind, name = e[1], ec.shown(e[2:14])
-        if i == len(path) - 1:
-            return (kind, name)
         if kind != ec.T_DIR:
-            return None
+            return (kind, name, i + 1), None
         cur = ec.be(e[18:22])
-    return None
+    return (ec.T_DIR, name, len(path)), None
 
 
 def read_file(vol, entry):
@@ -146,6 +150,14 @@ def main():
     print("         label %s, %d blocks\n" % (vol.label() or "-", vol.total))
 
     own_label = vol.label()
+    by_label = {}
+    if a.floppies:
+        for n in sorted(os.listdir(os.path.expanduser(a.floppies))):
+            if os.path.splitext(n)[1].lower() not in ec.RAW_EXT:
+                continue
+            fl = ec.Volume(os.path.join(os.path.expanduser(a.floppies), n))
+            if fl.is_ensoniq() and fl.label() not in by_label:
+                by_label[fl.label()] = fl
     banks = []
     walk(vol, ec.ROOT_BLOCK, [], banks)
     if not banks:
@@ -184,12 +196,18 @@ def main():
                      ".".join(str(n) for n in f["path"]) or "-"))
             if a.raw:
                 print("             %s" % " ".join("%02x" % c for c in f["raw"]))
-            if f["label"] and f["label"] == own_label and f["path"]:
-                for base0, how in ((True, "from 0"), (False, "from 1")):
-                    got = resolve(vol, f["path"], base0)
-                    print("             counting %s lands on %s"
-                          % (how, "nothing" if not got
-                             else "%s %s" % (ec.type_name(got[0]), got[1] or "(no name)")))
+            if f["label"] and f["path"]:
+                target = vol if f["label"] == own_label else by_label.get(f["label"])
+                if target is not None:
+                    got, why = resolve(target, f["path"])
+                    if got:
+                        kind, name, used = got
+                        extra = "" if used == len(f["path"]) else \
+                            "  (the remaining %d number%s are stale)" % (
+                                len(f["path"]) - used, "" if len(f["path"]) - used == 1 else "s")
+                        print("             -> %s %s%s" % (ec.type_name(kind), name, extra))
+                    else:
+                        print("             -> does not resolve: %s" % why)
             if f["label"]:
                 wanted.setdefault(f["label"], set()).add(device_text(f["device"]))
                 needs.setdefault((f["label"], device_text(f["device"])), []).append(

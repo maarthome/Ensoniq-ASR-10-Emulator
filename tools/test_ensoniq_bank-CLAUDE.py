@@ -56,6 +56,22 @@ def bank(mask, fibs):
     return bytes(d)
 
 
+def a_disk(tmp, label, files):
+    """A volume laid out like a real floppy: the files in listing order."""
+    import importlib.util as iu
+    cs = iu.spec_from_file_location("ec2", os.path.join(HERE, "ensoniq_copy-CLAUDE.py"))
+    ec = iu.module_from_spec(cs)
+    cs.loader.exec_module(ec)
+    src = open(os.path.join(HERE, "test_ensoniq_copy-CLAUDE.py")).read().split("if __name__")[0]
+    ns = {"__file__": os.path.join(HERE, "test_ensoniq_copy-CLAUDE.py")}
+    exec(compile(src, "t", "exec"), ns)
+    path = os.path.join(tmp, label + ".img")
+    ns["format_volume"](path, 1600, label)
+    for name, kind, blocks in files:
+        ns["add_file"](path, name, kind, blocks, 0x11)
+    return ec.Volume(path)
+
+
 def main():
     print("the machine that wrote it")
     kind, flen = eb.machine(bank(JAZZ_MASK, JAZZ))
@@ -129,6 +145,37 @@ def main():
     ok("it reads the CD's label, CDR-003", c["label"] == "CDR-003", c["label"])
     ok("on SCSI 4", eb.device_text(c["device"]) == "SCSI 4", eb.device_text(c["device"]))
     ok("with the path 11.4.1", c["path"] == [11, 4, 1], c["path"])
+
+    print("\nfollowing a path, as the machine counts")
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix="ensbank-")
+    # AD-001 as it really is: six files, in this order
+    # only the order matters here, so the blocks are small; the real disks are 1.6 MB
+    ad1 = a_disk(tmp, "AD-001", [("PIANO BANK 1", 4, 2), ("PIANO BANK 2", 4, 2),
+                                 ("GRND PIANO 1", 3, 2), ("GRAND SONG", 29, 2),
+                                 ("REVELATION", 3, 2), ("PIANO SONG", 29, 2)])
+    got, why = eb.resolve(ad1, [3, 22])
+    ok("PIANO BANK 1's path 3.22 lands on GRND PIANO 1",
+       got is not None and got[1] == "GRND PIANO 1", why or got)
+    ok("and it used only the first number, the 22 being stale",
+       got is not None and got[2] == 1, got)
+    ok("the numbers count from 1, so 3 is the third file not the fourth",
+       eb.resolve(ad1, [4])[0][1] == "GRAND SONG", eb.resolve(ad1, [4])[0])
+    ok("a number past the end of the listing is reported, not guessed at",
+       eb.resolve(ad1, [9])[0] is None and "of 6" in eb.resolve(ad1, [9])[1],
+       eb.resolve(ad1, [9])[1])
+
+    # AD-005, to check a bank's four tracks and its song all land on the right kinds of file
+    ad5 = a_disk(tmp, "AD-005", [("JAZZ BANK", 4, 2), ("TENOR SAX", 3, 2),
+                                 ("MUTED TRMPET", 3, 2), ("ASR ORGAN", 3, 2),
+                                 ("JAZZ BASS", 3, 2), ("JAZZSONG", 29, 2)])
+    for n, want in ((2, "TENOR SAX"), (3, "MUTED TRMPET"), (4, "ASR ORGAN"), (5, "JAZZ BASS")):
+        g, _ = eb.resolve(ad5, [n])
+        ok("JAZZ BANK's track at path %d is %s" % (n, want), g and g[1] == want, g)
+    g, _ = eb.resolve(ad5, [6, 12, 1])
+    ok("and its song at path 6.12.1 is JAZZSONG, the rest being stale",
+       g and g[1] == "JAZZSONG" and g[2] == 1, g)
+    ad1.close(); ad5.close()
 
     print("\n%s" % ("all passed" if not fails else "FAILED: " + ", ".join(fails)))
     return 1 if fails else 0
