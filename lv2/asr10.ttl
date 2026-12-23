@@ -578,7 +578,7 @@
         lv2:name "Display 1" ;
         lv2:default 0 ;
         lv2:minimum 0 ;
-        lv2:maximum 255 ;
+        lv2:maximum 4095 ;
         lv2:portProperty props:notOnGUI
     ] ,     [
         a lv2:OutputPort , lv2:ControlPort ;
@@ -587,7 +587,7 @@
         lv2:name "Display 2" ;
         lv2:default 0 ;
         lv2:minimum 0 ;
-        lv2:maximum 255 ;
+        lv2:maximum 4095 ;
         lv2:portProperty props:notOnGUI
     ] ,     [
         a lv2:OutputPort , lv2:ControlPort ;
@@ -596,7 +596,7 @@
         lv2:name "Display 3" ;
         lv2:default 0 ;
         lv2:minimum 0 ;
-        lv2:maximum 255 ;
+        lv2:maximum 4095 ;
         lv2:portProperty props:notOnGUI
     ] ,     [
         a lv2:OutputPort , lv2:ControlPort ;
@@ -605,7 +605,7 @@
         lv2:name "Display 4" ;
         lv2:default 0 ;
         lv2:minimum 0 ;
-        lv2:maximum 255 ;
+        lv2:maximum 4095 ;
         lv2:portProperty props:notOnGUI
     ] ,     [
         a lv2:OutputPort , lv2:ControlPort ;
@@ -614,7 +614,7 @@
         lv2:name "Display 5" ;
         lv2:default 0 ;
         lv2:minimum 0 ;
-        lv2:maximum 255 ;
+        lv2:maximum 4095 ;
         lv2:portProperty props:notOnGUI
     ] ,     [
         a lv2:OutputPort , lv2:ControlPort ;
@@ -623,7 +623,7 @@
         lv2:name "Display 6" ;
         lv2:default 0 ;
         lv2:minimum 0 ;
-        lv2:maximum 255 ;
+        lv2:maximum 4095 ;
         lv2:portProperty props:notOnGUI
     ] ,     [
         a lv2:OutputPort , lv2:ControlPort ;
@@ -632,7 +632,7 @@
         lv2:name "Display 7" ;
         lv2:default 0 ;
         lv2:minimum 0 ;
-        lv2:maximum 255 ;
+        lv2:maximum 4095 ;
         lv2:portProperty props:notOnGUI
     ] ,     [
         a lv2:OutputPort , lv2:ControlPort ;
@@ -641,7 +641,7 @@
         lv2:name "Display 8" ;
         lv2:default 0 ;
         lv2:minimum 0 ;
-        lv2:maximum 255 ;
+        lv2:maximum 4095 ;
         lv2:portProperty props:notOnGUI
     ] ,     [
         a lv2:OutputPort , lv2:ControlPort ;
@@ -650,7 +650,7 @@
         lv2:name "Display 9" ;
         lv2:default 0 ;
         lv2:minimum 0 ;
-        lv2:maximum 255 ;
+        lv2:maximum 4095 ;
         lv2:portProperty props:notOnGUI
     ] ,     [
         a lv2:OutputPort , lv2:ControlPort ;
@@ -659,7 +659,7 @@
         lv2:name "Display 10" ;
         lv2:default 0 ;
         lv2:minimum 0 ;
-        lv2:maximum 255 ;
+        lv2:maximum 4095 ;
         lv2:portProperty props:notOnGUI
     ] ,     [
         a lv2:OutputPort , lv2:ControlPort ;
@@ -668,7 +668,7 @@
         lv2:name "Display 11" ;
         lv2:default 0 ;
         lv2:minimum 0 ;
-        lv2:maximum 255 ;
+        lv2:maximum 4095 ;
         lv2:portProperty props:notOnGUI
     ] ,     [
         a lv2:OutputPort , lv2:ControlPort ;
@@ -677,7 +677,7 @@
         lv2:name "Display 12" ;
         lv2:default 0 ;
         lv2:minimum 0 ;
-        lv2:maximum 255 ;
+        lv2:maximum 4095 ;
         lv2:portProperty props:notOnGUI
     ] ,     [
         a lv2:OutputPort , lv2:ControlPort ;
@@ -686,7 +686,7 @@
         lv2:name "Display 13" ;
         lv2:default 0 ;
         lv2:minimum 0 ;
-        lv2:maximum 255 ;
+        lv2:maximum 4095 ;
         lv2:portProperty props:notOnGUI
     ] ,     [
         a lv2:OutputPort , lv2:ControlPort ;
@@ -695,7 +695,7 @@
         lv2:name "Display 14" ;
         lv2:default 0 ;
         lv2:minimum 0 ;
-        lv2:maximum 255 ;
+        lv2:maximum 4095 ;
         lv2:portProperty props:notOnGUI
     ] ,     [
         a lv2:OutputPort , lv2:ControlPort ;
@@ -704,7 +704,7 @@
         lv2:name "Display 15" ;
         lv2:default 0 ;
         lv2:minimum 0 ;
-        lv2:maximum 255 ;
+        lv2:maximum 4095 ;
         lv2:portProperty props:notOnGUI
     ] ,     [
         a lv2:OutputPort , lv2:ControlPort ;
@@ -713,7 +713,7 @@
         lv2:name "Display 16" ;
         lv2:default 0 ;
         lv2:minimum 0 ;
-        lv2:maximum 255 ;
+        lv2:maximum 4095 ;
         lv2:portProperty props:notOnGUI
     ] ,     [
         a lv2:OutputPort , lv2:ControlPort ;
@@ -722,7 +722,7 @@
         lv2:name "Display 17" ;
         lv2:default 0 ;
         lv2:minimum 0 ;
-        lv2:maximum 255 ;
+        lv2:maximum 4095 ;
         lv2:portProperty props:notOnGUI
     ] ,     [
         a lv2:OutputPort , lv2:ControlPort ;
@@ -731,7 +731,7 @@
         lv2:name "Display 18" ;
         lv2:default 0 ;
         lv2:minimum 0 ;
-        lv2:maximum 255 ;
+        lv2:maximum 4095 ;
         lv2:portProperty props:notOnGUI
     ] ,     [
         a lv2:OutputPort , lv2:ControlPort ;
@@ -740,7 +740,7 @@
         lv2:name "Display 19" ;
         lv2:default 0 ;
         lv2:minimum 0 ;
-        lv2:maximum 255 ;
+        lv2:maximum 4095 ;
         lv2:portProperty props:notOnGUI
     ] ,     [
         a lv2:OutputPort , lv2:ControlPort ;
@@ -749,7 +749,7 @@
         lv2:name "Display 20" ;
         lv2:default 0 ;
         lv2:minimum 0 ;
-        lv2:maximum 255 ;
+        lv2:maximum 4095 ;
         lv2:portProperty props:notOnGUI
     ] ,     [
         a lv2:OutputPort , lv2:ControlPort ;
@@ -758,7 +758,7 @@
         lv2:name "Display 21" ;
         lv2:default 0 ;
         lv2:minimum 0 ;
-        lv2:maximum 255 ;
+        lv2:maximum 4095 ;
         lv2:portProperty props:notOnGUI
     ] ,     [
         a lv2:OutputPort , lv2:ControlPort ;
@@ -767,7 +767,7 @@
         lv2:name "Display 22" ;
         lv2:default 0 ;
         lv2:minimum 0 ;
-        lv2:maximum 255 ;
+        lv2:maximum 4095 ;
         lv2:portProperty props:notOnGUI
     ] ,     [
         a lv2:OutputPort , lv2:ControlPort ;

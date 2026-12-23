@@ -264,6 +264,21 @@ $(document).trigger('mouseup.asr10s');
 const k = calls.filter(c => c[0] === 'port' && c[1] === 'input_level').pop();
 ok('dragging the knob up raises the input level', k && k[2] > 0.5 && k[2] <= 1, k ? k[2] : 'none');
 
+// ---- the display carries the character and its attribute in one port value
+ev({ type: 'change', symbol: 'disp01', value: 65 });                 // 'A', no attribute
+{
+  const st = icon.data('asr10');
+  ok('the character is the low byte', st.chars[0] === 65, st.chars[0]);
+  ok('no attribute means none set', (st.attr ? st.attr[0] : 0) === 0);
+  ev({ type: 'change', symbol: 'disp02', value: 66 + (2 << 8) });    // 'B' + edit cursor
+  ok('the attribute is the next byte', st.chars[1] === 66 && st.attr[1] === 2,
+     st.chars[1] + '/' + st.attr[1]);
+  ev({ type: 'change', symbol: 'disp03', value: 67 + (4 << 8) });    // 'C' + blinking
+  ok('a blinking cell keeps its character', st.chars[2] === 67 && st.attr[2] === 4);
+  ok('the port range reaches the packed values',
+     require('fs').readFileSync(LV2 + '../asr10.ttl', 'utf8').includes('lv2:maximum 4095'));
+}
+
 // ---- the fast disk marker
 ok('nothing is shown while fast disk access is off', icon.find('.asr10-fast').length === 0);
 ev({ type: 'change', symbol: 'fast_disk', value: 1 });

@@ -55,7 +55,11 @@ for sym, name, code in BUTTONS:
 add("eject", "Eject Disk", "button", code=-1)
 add("power_reset", "Power Reset", "button", code=-2)
 for i in range(CHARS):
-    add(f"disp{i+1:02d}", f"Display {i+1}", "ctl_out", lo=0, hi=255)
+    # character in the low byte, Panel::attr in the next: bit 0 underlined, bit 1 the edit
+    # cursor, bit 2 blinking, bit 3 marked. Packed rather than given ports of their own,
+    # because 22 more ports would have to go on the end, away from the characters they
+    # belong to - and a port's index is a promise. 0..4095 covers both.
+    add(f"disp{i+1:02d}", f"Display {i+1}", "ctl_out", lo=0, hi=4095)
 for i in range(ANNUN_PORTS):
     add(f"annun{i+1}", f"Annunciators {i+1}", "ctl_out", lo=0, hi=65535)
 for i in range(IND_PORTS):

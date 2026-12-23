@@ -77,12 +77,20 @@ function (event, funcs) {
     // the 22 characters
     for (var c = 0; c < 22; c++) {
       var code = st.chars[c] | 0;
+      var at = (st.attr && st.attr[c]) | 0;
       var mask = (code >= 0x20 && code < 0x60) ? CHARSET[code - 0x20] : 0;
+      // blinking text goes dark while the blinking legends are lit, as in src/vfd.cpp
+      if ((at & 4) && !st.blink) mask = 0;
       var ox = X0 + c * PITCH, oy = CY;
       for (var n = 0; n < 14; n++) {
         ctx.fillStyle = (mask & (1 << n)) ? lit(st) : ghost(st);
         poly(ctx, SEGS[n], ox, oy - GH + 2);
       }
+      // The underline segment: the edit cursor that shows where a character will be
+      // typed, and the underline and marked attributes. src/vfd.cpp lights it for
+      // attr & 11 and places it just under the glyph box.
+      ctx.fillStyle = (at & 11) ? lit(st) : ghost(st);
+      ctx.fillRect(ox - 0.4, oy - GH + 2 + 24.5, GW + 2.8, 1.4);
     }
   }
   return { draw: draw, GLASS_W: GLASS_W, GLASS_H: GLASS_H };
@@ -421,13 +429,15 @@ function (event, funcs) {
     }
 
     if (kind === 'newdrive') {
-      var sizes = [20, 44, 100, 250, 540, 600, 1024, 2048];
+      var sizes = [20, 44, 100, 250, 540, 600, 800, 1024];
       body.append($('<div class="asr10-empty"></div>').text(
         'A blank drive image is made in ' + (m.dirs.drive || 'the SCSI folder') +
-        ' and mounted. It is sparse, so it costs nothing until the machine writes to it.'));
+        ' and mounted. It is sparse, so it costs nothing until the machine writes to it. ' +
+        'Keep it to 1024 MB or less: an Ensoniq drive tops out around 2 GB, and a drive at ' +
+        'that edge reports itself write protected instead of formatting.'));
       var nf = $('<div class="asr10-foot"></div>').appendTo(box);
       var nameIn = $('<input type="text">').val('NEWDRIVE.img').appendTo(nf);
-      var sizeIn = $('<input type="number" min="1" max="8192" step="1">')
+      var sizeIn = $('<input type="number" min="1" max="1024" step="1">')
         .attr('list', 'asr10-sizes').val(100).css('flex', '0 0 90px').appendTo(nf);
       var list = $('<datalist id="asr10-sizes"></datalist>').appendTo(nf);
       sizes.forEach(function (mb) { list.append($('<option></option>').attr('value', mb)); });
@@ -447,6 +457,7 @@ function (event, funcs) {
         var dir = (m.dirs.drive || '').replace(/\/+$/, '');
         var mb = parseInt(sizeIn.val(), 10);
         if (!(mb > 0)) { m.status = 'Give the new drive a size in MB'; render(); return; }
+        if (mb > 1024) { m.status = 'Too big: keep a drive to 1024 MB or less'; render(); return; }
         MENU.cmd(f, 'newdrive:' + idIn.val() + ':' + mb + '\t' + dir + '/' + nm);
         m.status = 'Making ' + nm + '...';
         close();
@@ -586,7 +597,14 @@ function (event, funcs) {
       return false;
     }
     var m = /^disp(\d\d)$/.exec(sym);
-    if (m) { st.chars[parseInt(m[1], 10) - 1] = value; return true; }
+    if (m) {
+      // the character is the low byte, Panel::attr the next one
+      var cell = parseInt(m[1], 10) - 1, raw = value | 0;
+      st.chars[cell] = raw & 255;
+      if (!st.attr) st.attr = new Array(22).fill(0);
+      st.attr[cell] = (raw >> 8) & 15;
+      return true;
+    }
     m = /^annun(\d)$/.exec(sym);
     if (m) {
       var base = (parseInt(m[1], 10) - 1) * 8, v = value | 0;

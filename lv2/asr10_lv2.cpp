@@ -633,7 +633,8 @@ static void run(LV2_Handle instance, uint32_t n_samples) {
             if ((uint32_t)pn.updates != self->last_updates) {
                 self->last_updates = (uint32_t)pn.updates;
                 for (int i = 0; i < ASR10_DISP_CHARS; ++i)
-                    if (float *o = self->out_ctl[P_DISP01 + i]) *o = (float)(uint8_t)pn.disp[i];
+                    if (float *o = self->out_ctl[P_DISP01 + i])
+                        *o = (float)((uint8_t)pn.disp[i] | ((pn.attr[i] & 15) << 8));
                 // 8 legends per port, 2 bits each (0 off, 1 on, 2 blinking)
                 for (int g = 0; g < ASR10_ANNUN_PORTS; ++g) {
                     const uint8_t *src = (g < 2 ? pn.ind2 : pn.ind3) + (g % 2) * 8;
