@@ -84,11 +84,21 @@ python3 ensoniq_fromdsk-CLAUDE.py CEES.dsk CEES.img
 That reports the geometry it found, names any sector the controller flagged, and says
 whether the result is a whole disk and what the volume is called.
 
-For a folder full of them, give it the folder. The batch does this for you with:
+For a folder full of them, give it the folder. There is a batch that does nothing else,
+so you can double-click it or point it at a folder — and because converting needs no
+floppy drive, it runs on whichever machine holds the images, with no SAMdisk and no
+driver:
 
 ```bat
-read-ensoniq-CLAUDE.bat /convert
+convert-ensoniq-CLAUDE.bat
+convert-ensoniq-CLAUDE.bat M:\Hardware\Ensoniq\Floppies
 ```
+
+The reading batch does the same job with `read-ensoniq-CLAUDE.bat /convert`.
+
+Files are picked by what is inside them rather than by their name, so a container that
+somebody renamed to `.img` is still found, and an image that is already plain sectors is
+left alone.
 
 Run it over the same folder twice and it leaves the images it already made alone rather
 than piling up copies. Two disks that share a label get `-2`, `-3` and so on, so nothing

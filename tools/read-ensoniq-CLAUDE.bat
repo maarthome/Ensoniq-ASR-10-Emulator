@@ -23,9 +23,6 @@ set NUM=0
 
 rem "where" is not on Windows XP, so each tool is asked for its version instead: a
 rem command cmd.exe cannot find comes back as 9009.
-samdisk --version >nul 2>&1
-if errorlevel 9009 goto nosamdisk
-
 python --version >nul 2>&1
 if errorlevel 9009 goto nopython
 if not exist "%HERE%ensoniq_fromdsk-CLAUDE.py" goto noscript
@@ -45,6 +42,11 @@ echo.
 
 :ready
 if /i "%~1"=="/convert" goto convertall
+
+rem Only reading a disk needs SAMdisk and the driver; converting does not.
+samdisk --version >nul 2>&1
+if errorlevel 9009 goto nosamdisk
+
 if not "%~1"=="" goto single
 
 echo.
@@ -95,13 +97,22 @@ goto :eof
 rem --- unwrap every .dsk already here --------------------------------------------
 :convertall
 echo.
-echo Unwrapping every .dsk in this folder into a plain image.
+echo Unwrapping every disk container in this folder into a plain image.
 echo.
-if not defined PY goto convbysam
+if not defined PY goto convneedssam
 %PY% . --by-label
 goto done
-:convbysam
+:convneedssam
+samdisk --version >nul 2>&1
+if errorlevel 9009 goto noneither
 for %%F in (*.dsk) do echo === %%~nF === & samdisk "%%F" "%%~nF.img" & call :checksize "%%~nF.img"
+goto done
+
+:noneither
+echo Converting needs either Python with ensoniq_fromdsk-CLAUDE.py next to this script,
+echo or SAMdisk on the PATH. Neither is here. Python is the better of the two: it finds
+echo the containers whatever they are named, names each image after the disk's own
+echo label, and will not overwrite anything.
 goto done
 
 rem --- is it a whole disk? --------------------------------------------------------
