@@ -41,6 +41,10 @@ def main():
     ap.add_argument("image", help="the image file to write")
     ap.add_argument("--kb", type=int, default=1600,
                     help="how much to read, in KB (1600 an ASR-10 disk, 800 an EPS one)")
+    ap.add_argument("--chunk", type=int, default=64, metavar="KB",
+                    help="how much to ask for at once (default 64 KB). A whole-sector "
+                         "multiple; it drops to one sector at a time where a read fails, to "
+                         "find out which sectors are bad rather than losing the whole chunk")
     ap.add_argument("--give-up-after", type=int, default=8, metavar="N",
                     help="stop after N sectors in a row the drive will not give (0 to keep "
                          "trying; a drive that cannot read the format fails on every one)")
@@ -61,6 +65,10 @@ def main():
     data = bytearray()
     trouble = ""
     bad = 0
+    big = max(1, a.chunk) * 1024
+    big -= big % BLK or 0
+    if big < BLK:
+        big = BLK
     t0 = last_tick = time.monotonic()
     print("Reading. A drive that cannot read the format fails on the first sector; one that\n"
           "can takes a minute or two for a whole disk. Ctrl+C stops it.\n")
@@ -78,19 +86,30 @@ def main():
                                     len(data) // 1024, rate,
                                     "  %d refused" % bad if bad else ""))
                 sys.stdout.flush()
+            # Ask for a lot at once: 3200 separate requests is slow on a drive that works
+            # and slower still on one that does not, since each waits for its own retry.
+            # Where a big read fails, the same ground is covered a sector at a time, so one
+            # bad sector costs one sector rather than the whole chunk.
+            left = want * BLK - len(data)
+            size = min(big, left) if bad == 0 else BLK
             try:
-                chunk = os.read(fd, BLK)
+                chunk = os.read(fd, size)
             except OSError as e:
+                if size > BLK:
+                    bad = 1                       # drop to single sectors over this patch
+                    continue
                 bad += 1
                 if a.give_up_after and bad >= a.give_up_after:
                     trouble = ("the drive refused %d reads in a row, the first at sector %d: %s"
                                % (bad, n, e))
                     break
+                data += bytes(BLK)                # keep the image aligned past a bad sector
                 continue
             if not chunk:
                 trouble = "the drive stopped giving sectors at %d" % n
                 break
-            bad = 0
+            if size == BLK and bad:
+                bad = 0                           # a sector came back: try big reads again
             data += chunk
     except KeyboardInterrupt:
         trouble = "stopped at sector %d" % (len(data) // BLK)

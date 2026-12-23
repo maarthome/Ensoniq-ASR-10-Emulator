@@ -112,9 +112,13 @@ is an Ensoniq volume.
     python ensoniq_readfloppy-CLAUDE.py A: ASR-DISK.img          (Windows, as Administrator)
     python3 ensoniq_readfloppy-CLAUDE.py /dev/fd0 ASR-DISK.img   (Linux)
 
-Raw device reads on Windows have to be whole sectors and sector-aligned, which a buffered
-file object does not promise, so it goes through `os.open` and `os.read` in 512-byte
-blocks. An ordinary USB floppy drive almost certainly cannot read an Ensoniq disk whatever
+It is a plain binary copy - nothing is worked out until the whole image is read. Reads go
+in 64 KB chunks (`--chunk`), because 3200 separate requests are slow on a drive that works
+and slower on one that does not, each waiting for its own retry; where a chunk fails the
+same ground is covered a sector at a time, so a bad sector costs a sector rather than the
+whole chunk. Raw device reads on Windows have to be whole sectors and sector-aligned,
+which a buffered file object does not promise, so it goes through `os.open` and
+`os.read`. An ordinary USB floppy drive almost certainly cannot read an Ensoniq disk whatever
 asks it: its controller decodes the track with fixed parameters, and these disks have 20
 sectors a track where a PC 1.44 MB disk has 18. A drive on a real floppy controller, or a
 Greaseweazle reading the flux, can. This finds out in a few seconds and writes nothing to
