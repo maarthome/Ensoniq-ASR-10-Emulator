@@ -407,6 +407,7 @@ void Wd33c93::command(uint8_t c) {
 void Wd33c93::select_and_transfer() {
     activity.fetch_add(1, std::memory_order_relaxed);
     target = regs[0x15] & 7;
+    if (target >= 0) { last_target = target; ++io_count; }
     set_count(((uint32_t)regs[0x12] << 16) | (regs[0x13] << 8) | regs[0x14]);
     if (!dev[target] || target == (regs[0x00] & 7)) {
         regs[0x10] = 0x00;

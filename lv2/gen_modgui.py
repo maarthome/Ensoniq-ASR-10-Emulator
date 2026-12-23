@@ -315,6 +315,17 @@ css = f""".mod-asr10 {{ position: relative; width: {PED_W}px; height: {PED_H + B
     cursor: pointer; pointer-events: auto;
 }}
 .mod-asr10 .asr10-fast:hover {{ background: #6a4a16; color: #ffdd77; }}
+/* what is loaded: the floppy and each SCSI ID, built like the fast disk marker */
+.mod-asr10 .asr10-chip {{
+    display: inline-block; margin-left: 8px; padding: 0 8px; height: {BAR - 8}px;
+    line-height: {BAR - 8}px; margin-top: 4px; vertical-align: top;
+    border: 1px solid #3a3e44; border-radius: 3px;
+    background: #24272b; color: #aeb3b8; font-size: 10px; letter-spacing: .4px;
+    cursor: pointer; pointer-events: auto; max-width: 190px; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap;
+}}
+.mod-asr10 .asr10-chip b {{ color: #93d2f5; font-weight: normal; }}
+.mod-asr10 .asr10-chip:hover {{ background: #2f343a; color: #e6f2fb; }}
 .mod-asr10 .asr10-status {{
     position: absolute; right: 10px; top: 0; max-width: 46%; overflow: hidden;
     text-overflow: ellipsis; white-space: nowrap; color: #93d2f5; z-index: 2; pointer-events: none;
@@ -798,6 +809,32 @@ function (event, funcs) {
         })
         .appendTo(titles);
     }
+    // The device the machine itself is using - the floppy, or the SCSI ID it last
+    // addressed - with what is in it. Clicking it opens the page that device belongs to.
+    (function () {
+      var short = function (path) {
+        var n = String(path || '').split('/').pop().replace(/\\.[^.]*$/, '');
+        return n.length > 18 ? n.slice(0, 17) + '\\u2026' : n;
+      };
+      var tag, path, page;
+      if (m.cur === 'fd') {
+        tag = 'FLOPPY'; path = m.floppy_in || ''; page = 'floppy';
+      } else if (m.cur !== '' && m.cur != null) {
+        var id = parseInt(m.cur, 10);
+        path = (m.bus || [])[id] || '';
+        var row = (m.drives || []).filter(function (d) { return d.path === path; })[0];
+        tag = 'SCSI ' + id + ' ' + (row ? row.kind : (/\\.(iso|cdr|toast)$/i.test(path) ? 'ROM' : 'HD'));
+        page = 'scsi';
+      } else return;
+      $('<div class="asr10-chip"></div>')
+        .append($('<b></b>').text(tag))
+        .append(document.createTextNode(path ? ' ' + short(path) : ' empty'))
+        .attr('title', path || 'nothing in it')
+        .on('mousedown', function (e) {
+          e.preventDefault(); e.stopPropagation(); m.dialog = page; render();
+        })
+        .appendTo(titles);
+    })();
     icon.find('.asr10-status').text(m.status || '');
 
     var host = icon.find('.asr10-menus').empty();
@@ -1011,12 +1048,15 @@ function (event, funcs) {
       else if (key === 'driveDir')   m.dirs.drive = v;
       else if (key === 'stateDir')   m.dirs.state = v;
       else if (key === 'stateSlots') m.slots = v;
+      else if (key === 'floppy')     m.floppy_in = v;
       else if (key === 'status')     m.status = v;
       else if (key === 'scsiBus') {
         m.bus = [];
+        m.cur = '';
         String(v || '').split('\\n').forEach(function (line) {
           if (!line) return;
           var f2 = line.split('\\t');
+          if (f2[0] === 'cur') { m.cur = f2[1] || ''; return; }   // fd, a SCSI id, or nothing
           m.bus[parseInt(f2[0], 10)] = f2[1] || '';
         });
       } else return;

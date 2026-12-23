@@ -291,6 +291,21 @@ ev({ type: 'change', symbol: 'disp01', value: 65 });                 // 'A', no 
      require('fs').readFileSync(LV2 + '../asr10.ttl', 'utf8').includes('lv2:maximum 4095'));
 }
 
+// ---- the chip showing the device the machine is using
+ev({ type: 'change', uri: 'x#scsiBus',
+     value: 'cur\t6\n0\t/srv/disks/BIG.img\n6\t/srv/disks/NEWDRIVE.hd\n' });
+let chip = icon.find('.asr10-chip');
+ok('the bar shows the SCSI device in use', chip.length === 1 && /SCSI 6/.test(chip.text()), chip.text());
+ok('with its name and kind', /HD/.test(chip.text()) && /NEWDRIVE/.test(chip.text()), chip.text());
+ev({ type: 'change', uri: 'x#floppy', value: '/srv/floppies/TUTORIAL.img' });
+ev({ type: 'change', uri: 'x#scsiBus', value: 'cur\tfd\n6\t/srv/disks/NEWDRIVE.hd\n' });
+chip = icon.find('.asr10-chip');
+ok('and switches to the floppy when the machine does',
+   chip.length === 1 && /FLOPPY/.test(chip.text()) && /TUTORIAL/.test(chip.text()), chip.text());
+ev({ type: 'change', uri: 'x#scsiBus', value: 'cur\t\n6\t/srv/disks/NEWDRIVE.hd\n' });
+ok('and shows nothing before the machine has touched either',
+   icon.find('.asr10-chip').length === 0);
+
 // ---- the fast disk marker
 ok('nothing is shown while fast disk access is off', icon.find('.asr10-fast').length === 0);
 ev({ type: 'change', symbol: 'fast_disk', value: 1 });

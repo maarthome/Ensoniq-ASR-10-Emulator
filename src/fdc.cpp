@@ -225,6 +225,7 @@ bool Fdc::next_sector() {
 }
 
 uint8_t Fdc::dma_read() {
+    ++io_count;
     activity++;
     if (phase != EXEC || exec_write || !byte_ready) return 0xff;
     uint8_t v = secbuf[byte_pos++];
@@ -239,6 +240,7 @@ uint8_t Fdc::dma_read() {
 }
 
 void Fdc::dma_write(uint8_t v) {
+    ++io_count;
     activity++;
     if (phase != EXEC || !exec_write || !byte_ready) return;
     byte_ready = false; drq = false;

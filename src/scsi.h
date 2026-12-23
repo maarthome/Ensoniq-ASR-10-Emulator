@@ -57,6 +57,11 @@ ScsiDevice::Type scsi_guess_type(const std::string &path);
 
 class Wd33c93 {
 public:
+    // Which device the machine is using. target goes back to -1 between transactions, so
+    // the last one selected is kept; io_count rises on each selection, and Fdc has the
+    // same, so the engine can tell whether the floppy or the bus moved data more recently.
+    uint64_t io_count = 0;
+    int last_target = -1;
     void snap(struct StateIO &s);          // save states (state_io.h)
     void reset();
     // host interface ($FC5001 = address register / auxiliary status, $FC5003 = data)

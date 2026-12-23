@@ -223,6 +223,10 @@ void Asr10Engine::process(float *const *out, const float *in_l, const float *in_
     // out over the first such block and back in after the last one.
     // (not while a slider or wheel moves: browsing the files with the Data Entry slider reads the
     // disk, and the OS must see the slider at the machine's own pace)
+    // which device the machine is on: whichever moved data in this block, SCSI first
+    if (m->fdc.io_count != fdc_io_)  { fdc_io_  = m->fdc.io_count;  cur_dev_ = DEV_FLOPPY; }
+    if (m->scsi.io_count != scsi_io_) { scsi_io_ = m->scsi.io_count; cur_dev_ = m->scsi.last_target; }
+
     const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     const bool fast = fast_disk_ && m->disk_busy() && now_ms - ctl_touch_ms_ > 500;
     if (fast || turbo_prev_) {
@@ -353,6 +357,11 @@ void Asr10Engine::attach_scsi(const std::string &path) {
 
 static ScsiDevice::Type type_for(int t, const std::string &path) {
     return t == ScsiDevice::HD || t == ScsiDevice::CD || t == ScsiDevice::REMOVABLE ? (ScsiDevice::Type)t : scsi_guess_type(path);
+}
+
+int Asr10Engine::current_device() const {
+    std::lock_guard<std::mutex> g(g_mx);
+    return cur_dev_;
 }
 
 std::string Asr10Engine::scsi_folder_path() const {

@@ -358,6 +358,32 @@ function (event, funcs) {
         })
         .appendTo(titles);
     }
+    // The device the machine itself is using - the floppy, or the SCSI ID it last
+    // addressed - with what is in it. Clicking it opens the page that device belongs to.
+    (function () {
+      var short = function (path) {
+        var n = String(path || '').split('/').pop().replace(/\.[^.]*$/, '');
+        return n.length > 18 ? n.slice(0, 17) + '\u2026' : n;
+      };
+      var tag, path, page;
+      if (m.cur === 'fd') {
+        tag = 'FLOPPY'; path = m.floppy_in || ''; page = 'floppy';
+      } else if (m.cur !== '' && m.cur != null) {
+        var id = parseInt(m.cur, 10);
+        path = (m.bus || [])[id] || '';
+        var row = (m.drives || []).filter(function (d) { return d.path === path; })[0];
+        tag = 'SCSI ' + id + ' ' + (row ? row.kind : (/\.(iso|cdr|toast)$/i.test(path) ? 'ROM' : 'HD'));
+        page = 'scsi';
+      } else return;
+      $('<div class="asr10-chip"></div>')
+        .append($('<b></b>').text(tag))
+        .append(document.createTextNode(path ? ' ' + short(path) : ' empty'))
+        .attr('title', path || 'nothing in it')
+        .on('mousedown', function (e) {
+          e.preventDefault(); e.stopPropagation(); m.dialog = page; render();
+        })
+        .appendTo(titles);
+    })();
     icon.find('.asr10-status').text(m.status || '');
 
     var host = icon.find('.asr10-menus').empty();
@@ -571,12 +597,15 @@ function (event, funcs) {
       else if (key === 'driveDir')   m.dirs.drive = v;
       else if (key === 'stateDir')   m.dirs.state = v;
       else if (key === 'stateSlots') m.slots = v;
+      else if (key === 'floppy')     m.floppy_in = v;
       else if (key === 'status')     m.status = v;
       else if (key === 'scsiBus') {
         m.bus = [];
+        m.cur = '';
         String(v || '').split('\n').forEach(function (line) {
           if (!line) return;
           var f2 = line.split('\t');
+          if (f2[0] === 'cur') { m.cur = f2[1] || ''; return; }   // fd, a SCSI id, or nothing
           m.bus[parseInt(f2[0], 10)] = f2[1] || '';
         });
       } else return;

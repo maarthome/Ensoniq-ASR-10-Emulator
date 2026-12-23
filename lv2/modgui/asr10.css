@@ -55,6 +55,17 @@
     cursor: pointer; pointer-events: auto;
 }
 .mod-asr10 .asr10-fast:hover { background: #6a4a16; color: #ffdd77; }
+/* what is loaded: the floppy and each SCSI ID, built like the fast disk marker */
+.mod-asr10 .asr10-chip {
+    display: inline-block; margin-left: 8px; padding: 0 8px; height: 18px;
+    line-height: 18px; margin-top: 4px; vertical-align: top;
+    border: 1px solid #3a3e44; border-radius: 3px;
+    background: #24272b; color: #aeb3b8; font-size: 10px; letter-spacing: .4px;
+    cursor: pointer; pointer-events: auto; max-width: 190px; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap;
+}
+.mod-asr10 .asr10-chip b { color: #93d2f5; font-weight: normal; }
+.mod-asr10 .asr10-chip:hover { background: #2f343a; color: #e6f2fb; }
 .mod-asr10 .asr10-status {
     position: absolute; right: 10px; top: 0; max-width: 46%; overflow: hidden;
     text-overflow: ellipsis; white-space: nowrap; color: #93d2f5; z-index: 2; pointer-events: none;

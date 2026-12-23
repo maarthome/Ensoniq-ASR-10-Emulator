@@ -66,6 +66,10 @@ public:
     // the stand-alone program's folders (asr10.cfg): floppy images, drive library, label pictures; kinds chosen there
     struct Folders { std::string floppy, scsi_library, scsi_drives, labels; std::map<std::string, int> scsi_type; };
     Folders folders() const;
+    // The device the machine is using: DEV_FLOPPY, DEV_NONE, or a SCSI ID 0..7. Worked
+    // out from which of the two moved data most recently.
+    enum { DEV_NONE = -2, DEV_FLOPPY = -1 };
+    int current_device() const;
     // settings come from the stand-alone program (asr10.cfg); call now and then (editor timer)
     // to pick up changes made there
     void check_settings();
@@ -123,7 +127,9 @@ private:
     std::atomic<bool> lcd_{false};
     std::atomic<int> colour_{0};
     bool fast_disk_ = true;                        // fast disk access (the app's option)
-    bool fast_disk_set_ = false;                   // set by the host (do not take the app's value)
+    bool fast_disk_set_ = false;
+    uint64_t fdc_io_ = 0, scsi_io_ = 0;
+    int cur_dev_ = DEV_NONE;                   // set by the host (do not take the app's value)
     bool turbo_prev_ = false;                      // the last block ran ahead (sound faded out)
     std::atomic<int64_t> ctl_touch_ms_{-100000};  // last move of a slider or wheel (no fast disk access shortly after)
     std::atomic<float> input_level_{2.0f / 3};

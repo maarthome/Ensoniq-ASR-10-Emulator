@@ -29,6 +29,8 @@ public:
     bool disk_changed() const { return changed; }
     void clear_change() { changed = false; }
     bool write_protect = false;
+    uint64_t io_count = 0;        // bumped on every byte moved, so the engine can
+                                  // tell whether the machine is on the floppy or SCSI
     int  side_sel = 0;
     int  motor = 0;               // motor enable bits from the 72069 aux command
 

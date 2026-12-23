@@ -93,6 +93,7 @@ struct Asr10Lv2 {
     enum { S_FLOPPY_LIST = 1, S_DRIVE_LIST = 2, S_SCSI_BUS = 4, S_SLOTS = 8,
            S_DIRS = 16, S_STATUS = 32, S_FLOPPY = 64 };
     std::atomic<uint32_t> pending{0};
+    int last_cur_scsi = -2;           // what the panel was last told the machine is on
     std::string floppy_dir, drive_dir, state_dir;
     std::string floppy_list, drive_list, scsi_bus_text, slots_text, status_text;
     std::string bundle_path;
@@ -200,7 +201,11 @@ static void set_status(Asr10Lv2 *self, const std::string &text) {
 
 static std::string scsi_bus_text(Asr10Lv2 *self) {
     EngineSnapshot snap = self->engine.snapshot();
-    std::string out;
+    // first line: the device the machine itself is on, so the panel can show it
+    const int cur = self->engine.current_device();
+    std::string out = "cur\t" + (cur == Asr10Engine::DEV_FLOPPY ? std::string("fd")
+                                 : cur == Asr10Engine::DEV_NONE ? std::string("")
+                                 : std::to_string(cur)) + "\n";
     for (int i = 0; i < 8; ++i) {
         out += std::to_string(i);
         out += '\t';
@@ -637,6 +642,14 @@ static void run(LV2_Handle instance, uint32_t n_samples) {
         self->disp_countdown -= (int)n_samples;
         if (self->out_ctl[P_DISP01] && self->disp_countdown <= 0) {
             self->disp_countdown = self->disp_period;
+            // the selected device changes as the machine is browsed, so it is watched
+            // here rather than only when something is mounted
+            const int cur = self->engine.current_device();
+            if (cur != self->last_cur_scsi) {
+                self->last_cur_scsi = cur;
+                self->scsi_bus_text = scsi_bus_text(self);
+                publish(self, Asr10Lv2::S_SCSI_BUS);
+            }
             EngineSnapshot snap = self->engine.snapshot();
             const Panel &pn = snap.panel;
             if ((uint32_t)pn.updates != self->last_updates) {
