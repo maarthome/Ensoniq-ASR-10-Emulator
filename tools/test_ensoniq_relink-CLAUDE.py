@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Round-trips the relinking: a floppy with a bank that references its own disk, copied to a
+drive, relinked, then the new references followed on the drive to see where they land.
+
+    python3 tools/test_ensoniq_relink-CLAUDE.py
+"""
+import importlib.util
+import os
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load(name, as_name):
+    spec = importlib.util.spec_from_file_location(as_name, os.path.join(HERE, name))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+ec = _load("ensoniq_copy-CLAUDE.py", "ec")
+eb = _load("ensoniq_bank-CLAUDE.py", "eb")
+fails = []
+
+
+def ok(what, cond, extra=""):
+    print("  %s  %s%s" % ("PASS" if cond else "FAIL", what, "" if cond else "   <- " + str(extra)))
+    if not cond:
+        fails.append(what)
+
+
+def add(path, name, kind, blocks, fill=0x5A):
+    v = ec.Volume(path, write=True)
+    b = v.alloc(blocks)
+    for i, x in enumerate(b):
+        v.wb(x, bytes([fill, i & 0xFF]) * 256)
+    v.chain(b[0], b)
+    v.put_entry(ec.ROOT_BLOCK, v.free_slot(ec.ROOT_BLOCK),
+                ec.make_entry(kind, name, blocks, ec.contiguous_from(b), b[0]))
+    v.flush_fat()
+    v.close()
+
+
+def put_bank(path, name, refs, mask):
+    """A bank whose tracks reference a floppy by label and path, as a real one does."""
+    data = bytearray(512)
+    data[4:8] = (0x0000C034).to_bytes(4, "little")          # an ASR-10 bank
+    data[0x20] = mask
+    for track, label, dev, p in refs:
+        off = 0x22 + track * 28
+        data[off + 2] = dev
+        for i, c in enumerate(ec.ens_name(label)[:7]):
+            data[off + 3 + 2 * i] = ord(c)
+        for i, n in enumerate(p):
+            data[off + 4 + 2 * i] = n
+    v = ec.Volume(path, write=True)
+    b = v.alloc(1)
+    v.wb(b[0], bytes(data))
+    v.chain(b[0], b)
+    v.put_entry(ec.ROOT_BLOCK, v.free_slot(ec.ROOT_BLOCK), ec.make_entry(30, name, 1, 1, b[0]))
+    v.flush_fat()
+    v.close()
+
+
+def main():
+    tmp = tempfile.mkdtemp(prefix="ensrelink-")
+    fdir = os.path.join(tmp, "f")
+    os.mkdir(fdir)
+    fl = os.path.join(fdir, "ad-test.img")
+    ec.format_volume(fl, 3200, "AD-TEST")
+    # file 1 is the bank itself, then the instruments it points at, then its song
+    put_bank(fl, "TEST BANK", [(0, "AD-TEST", 0, [2]), (1, "AD-TEST", 0, [3, 99]),
+                               (8, "AD-TEST", 0, [4])], 0x03)
+    add(fl, "TENOR SAX", 3, 6, 0xA1)
+    add(fl, "ASR ORGAN", 3, 7, 0xA2)
+    add(fl, "TESTSONG", 29, 3, 0xA3)
+
+    hd = os.path.join(tmp, "D.hd")
+    ec.format_volume(hd, 262144, "DISK000")
+    subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_copy-CLAUDE.py"),
+                    fdir, hd, "--write"], capture_output=True, text=True)
+
+    print("before relinking, the bank wants the floppy")
+    v = ec.Volume(hd)
+    banks = []
+    eb.walk(v, ec.ROOT_BLOCK, [], banks)
+    ok("the copied bank is on the drive", len(banks) == 1, banks)
+    data = b"".join(v.rb(x) for x in v.follow(banks[0]["first"], banks[0]["length"]))
+    f0 = eb.fib(data, 0, 28)
+    ok("its first track points at the floppy drive", f0["device"] == 0, f0["device"])
+    ok("and names the floppy by label", f0["label"] == "AD-TEST", f0["label"])
+    v.close()
+
+    print("\na dry run changes nothing")
+    r = subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_relink-CLAUDE.py"),
+                        hd, "--floppies", fdir, "--id", "6"], capture_output=True, text=True)
+    ok("it runs", r.returncode == 0, r.stderr.strip())
+    ok("and would change all three references", "would change 3 references" in r.stdout,
+       r.stdout.strip().splitlines()[-2:])
+    v = ec.Volume(hd)
+    data = b"".join(v.rb(x) for x in v.follow(banks[0]["first"], banks[0]["length"]))
+    ok("nothing was written", eb.fib(data, 0, 28)["device"] == 0)
+    v.close()
+
+    print("\nafter relinking")
+    r = subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_relink-CLAUDE.py"),
+                        hd, "--floppies", fdir, "--id", "6", "--write"],
+                       capture_output=True, text=True)
+    ok("it runs", r.returncode == 0, r.stderr.strip())
+    v = ec.Volume(hd)
+    data = b"".join(v.rb(x) for x in v.follow(banks[0]["first"], banks[0]["length"]))
+
+    for track, want in ((0, "TENOR SAX"), (1, "ASR ORGAN"), (8, "TESTSONG")):
+        f = eb.fib(data, track, 28)
+        who = "track %d" % (track + 1) if track < 8 else "the song"
+        ok("%s is on SCSI 6 now" % who,
+           f["device"] == 7 and eb.device_text(f["device"]) == "SCSI 6", f["device"])
+        ok("%s names the drive, not the floppy" % who, f["label"] == "DISK000", f["label"])
+        got, why = eb.resolve(v, f["path"])
+        ok("%s resolves on the drive to %s" % (who, want),
+           got is not None and got[1] == want, why or got)
+        ok("%s has a two-number path, directory then file" % who, len(f["path"]) == 2, f["path"])
+
+    f1 = eb.fib(data, 1, 28)
+    ok("the stale 99 left over from the floppy is gone", 99 not in f1["path"], f1["path"])
+    ok("the bank no longer asks for any floppy",
+       all(eb.fib(data, t, 28)["device"] != 0 for t in (0, 1, 8)))
+    v.close()
+
+    print("\na reference whose file is not on the drive is left alone")
+    hd2 = os.path.join(tmp, "E.hd")
+    ec.format_volume(hd2, 262144, "DISK001")
+    put_bank_dir = os.path.join(tmp, "g")
+    os.mkdir(put_bank_dir)
+    fl2 = os.path.join(put_bank_dir, "lone.img")
+    ec.format_volume(fl2, 3200, "LONE")
+    put_bank(fl2, "LONE BANK", [(0, "MISSING", 0, [2])], 0x01)
+    subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_copy-CLAUDE.py"),
+                    put_bank_dir, hd2, "--write"], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_relink-CLAUDE.py"),
+                        hd2, "--floppies", put_bank_dir, "--id", "6", "--write"],
+                       capture_output=True, text=True)
+    ok("it says which one it left", "not in the folder" in r.stdout, r.stdout)
+    ok("and changed nothing", "changed 0 references" in r.stdout, r.stdout.strip().splitlines()[-1:])
+    v2 = ec.Volume(hd2)
+    bs = []
+    eb.walk(v2, ec.ROOT_BLOCK, [], bs)
+    d2 = b"".join(v2.rb(x) for x in v2.follow(bs[0]["first"], bs[0]["length"]))
+    ok("the reference still points where it did", eb.fib(d2, 0, 28)["label"] == "MISSING",
+       eb.fib(d2, 0, 28)["label"])
+    v2.close()
+
+    print("\nrefusals")
+    r = subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_relink-CLAUDE.py"),
+                        hd, "--floppies", fdir, "--id", "3"], capture_output=True, text=True)
+    ok("ID 3 is the machine's own and is refused", r.returncode != 0,
+       (r.stdout + r.stderr).strip()[-80:])
+
+    print("\n%s" % ("all passed" if not fails else "FAILED: " + ", ".join(fails)))
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -57,6 +57,21 @@ tools expand themselves since cmd and PowerShell do not:
 
     python tools\ensoniq_copy-CLAUDE.py D:\floppies D:\scsi\NEWDRIVE.hd
 
+## ensoniq_relink-CLAUDE.py
+
+Points a drive's banks at the drive, so they stop asking for the floppies. For each
+reference that names a floppy now copied onto the drive, the device becomes the drive, the
+label becomes the drive's label, and the path becomes the two numbers that reach the same
+file in its copied directory.
+
+    python3 tools/ensoniq_relink-CLAUDE.py NEWDRIVE.hd --floppies ~/floppies --id 6
+    python3 tools/ensoniq_relink-CLAUDE.py NEWDRIVE.hd --floppies ~/floppies --id 6 --write
+
+`--id` is the SCSI ID the drive is mounted on, and it matters: a reference records the
+device, so the drive has to stay on the ID it was relinked for. A reference whose file
+cannot be found on the drive is left alone and reported - a wrong reference is worse than
+one that asks for a floppy. Nothing is written without `--write`.
+
 ## ensoniq_bank-CLAUDE.py
 
 Shows what the banks on a volume are asking for: for each of a bank's eight tracks, the
