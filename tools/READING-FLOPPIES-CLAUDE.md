@@ -147,6 +147,51 @@ python ensoniq_catalog-CLAUDE.py <folder>
 python ensoniq_catalog-CLAUDE.py <folder> --text      # plain text instead of markdown
 ```
 
+## 4. Getting the MIDI out of sequences and songs
+
+```bat
+midi-ensoniq-CLAUDE.bat
+midi-ensoniq-CLAUDE.bat M:\Hardware\Ensoniq\Floppies
+```
+
+Writes standard MIDI files under a `midi` folder, one folder per disk. Reads only.
+
+A **sequence** becomes one type 1 MIDI file, one MIDI track per Ensoniq track.
+
+A **song** is not a single performance. It holds a step list, the sequences those steps
+call, and the song's own tracks running the whole length. So a song gives you three
+things:
+
+```
+LEMON MRNGUE.mid          the arrangement, flattened and ready to play
+LEMON MRNGUE-parts/       each sequence on its own, to use separately
+    01 SEQUENCE 01.mid
+    03 SEQUENCE 03.mid
+LEMON MRNGUE.txt          the step list in words
+```
+
+The flattened file is the one that plays: every step expanded, repeats unrolled, muted
+tracks dropped, transposes applied, song tracks laid over the top, and a marker at each
+step so the arrangement stays navigable. Type 1 rather than type 2 because almost no
+sequencer reads type 2, and an arrangement you cannot open is no use.
+
+What does not survive the trip: a sequence records no MIDI channel — that lives with the
+instrument, not the sequence — so track n is written to channel n. `--channels 1,2,10,4`
+and so on if you want otherwise. Tempo, time signature, note lengths, velocities, pitch
+bend, mod wheel, sustain, volume, pan and program changes all come across.
+
+The tool checks its own work. Each sequence's header states how many bars it is, and the
+clocks in its tracks have to add up to that; where they do not, it says so, and where it
+meets a message the published format does not describe it counts those too. On a real
+ASR-10 disk here, 15 of 16 sequences matched their stated bar count exactly.
+
+Or directly:
+
+```bash
+python3 ensoniq_midi-CLAUDE.py ~/floppies
+python3 ensoniq_midi-CLAUDE.py AD-003.img -o ~/midi --channels 1,2,10,4,5,6,7,8
+```
+
 ## Checking a read
 
 The reading batch checks each image's size, because a short read is dangerous: the volume

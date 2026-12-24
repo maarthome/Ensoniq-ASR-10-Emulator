@@ -169,3 +169,14 @@ and every file on it, then a bank section naming, for each bank, the disks it as
 whether each is present. A bank holds references rather than sounds, so this says in
 advance which floppies a bank will call for. It also lists disks the banks want that are
 missing, and instruments saved in parts across disks. Read-only.
+
+### `ensoniq_midi-CLAUDE.py` - sequences and songs as standard MIDI
+
+    python3 ensoniq_midi-CLAUDE.py ~/floppies
+
+A sequence becomes one type 1 MIDI file, a track per Ensoniq track. A song becomes the
+arrangement flattened into one playable file, its sequences separately in a -parts
+folder, and a text listing of the steps. Follows "Ensoniq EPS & ASR Sequence Structure"
+by Terje Finstad; the ASR-10 writes essentially the EPS-16 Plus format, so they share a
+parser. Each sequence's header states its length in bars and the tool checks the clocks
+it parsed against that, reporting any that disagree. Read-only.

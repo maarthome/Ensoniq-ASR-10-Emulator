@@ -9,6 +9,7 @@ real: --help, and once on a volume made for it.
 """
 import importlib.util
 import os
+import struct
 import subprocess
 import sys
 import tempfile
@@ -335,6 +336,82 @@ def main():
     r = run(cat, shelf, "-o", rep)
     ok("a still-wrapped container is named with the way to fix it",
        "not a plain image" in open(rep, encoding="utf-8").read(), r.stdout[-200:])
+
+    # --- sequences and songs to MIDI ------------------------------------------
+    import importlib.util as _il
+    _sp = _il.spec_from_file_location("em", os.path.join(HERE, "ensoniq_midi-CLAUDE.py"))
+    em = _il.module_from_spec(_sp)
+    _sp.loader.exec_module(em)
+
+    def epsl(v):                                   # a pointer, two integerX16 words
+        return struct.pack(">HH", (v & 0xFFF) << 4, ((v >> 12) & 0xFFF) << 4)
+
+    def name16(txt):                               # ascii in the high byte, FF below
+        b = bytearray()
+        for i in range(12):
+            b += bytes([ord(txt[i]) if i < len(txt) else 0x20, 0xFF])
+        return bytes(b)
+
+    def track(msgs):
+        body = b"".join(msgs) + b"\x80\xe9"
+        chunk = epsl(0x1C + len(body)) + bytes(0x18) + body
+        return chunk
+
+    def note(dclk, n, vel, dur):                   # short form: one data integer
+        return struct.pack(">HH", 0x8000 | (dclk << 8) | n, (vel << 8) | dur)
+
+    # one sequence: 4 bars of 4/4 at 120, two notes on track 1
+    body = track([struct.pack(">HH", 0x80E6, 4 * 384)])          # info: 4 bars
+    t1 = track([note(0, 0x1B, 0x40, 96), note(96, 0x1F, 0x40, 96),
+                struct.pack(">HH", 0x80E6, 4 * 384 - 96)])
+    hdr = bytearray(0x46)
+    hdr[4:0x1C] = name16("TESTSEQ")
+    struct.pack_into(">H", hdr, 0x1C, 4)                          # bars
+    struct.pack_into(">H", hdr, 0x1E, (4 << 3) | 2)               # 4/4
+    hdr[0x20] = 0x0F
+    hdr[0x21] = 120                                               # tempo
+    hdr[0x22:0x26] = epsl(0x46)                                   # info track
+    hdr[0x26:0x2A] = epsl(0x46 + len(body))                       # track 1
+    seq = bytes(hdr) + body + t1
+    seq = epsl(len(seq)) + seq[4:]
+
+    steps = bytearray(32)
+    steps[4:0x1C] = name16("TESTSONG")
+    struct.pack_into(">H", steps, 28, 1)
+    steps += struct.pack(">HHHHH", 0x80E7, 1, 0, 0, 0x0002) + b"\x80\xe9"
+    steps = epsl(len(steps)) + bytes(steps[4:])
+
+    song = bytearray(0x154)
+    song[8:12] = epsl(0x154)                                      # the step list
+    song[0x0C:0x10] = epsl(0x154 + len(steps))                    # sequence 1
+    song[0x150:0x154] = epsl(0)
+    blob = bytes(song) + steps + seq
+
+    out = os.path.join(tmp, "midiout")
+    os.makedirs(out)
+    made = []
+    em.do_file(blob, "TESTSONG", "plus", True, out, list(range(8)), made)
+    mid = os.path.join(out, "TESTSONG.mid")
+    ok("a song becomes a MIDI file", os.path.exists(mid), sorted(os.listdir(out)))
+    ok("the step list is written beside it",
+       os.path.exists(os.path.join(out, "TESTSONG.txt")), sorted(os.listdir(out)))
+    if os.path.exists(mid):
+        raw = open(mid, "rb").read()
+        ok("it is a type 1 MIDI file at 96 ppq",
+           raw[:4] == b"MThd" and raw[8:14] == b"\x00\x01\x00\x02\x00\x60",
+           raw[:14])
+        ok("the two repeats of the step are both there", raw.count(b"\x90") >= 2)
+        txt = open(os.path.join(out, "TESTSONG.txt"), encoding="utf-8").read()
+        ok("the step list names the sequence and its repeats",
+           "TESTSEQ" in txt and "x2" in txt, txt)
+
+    one = em.parse_sequence(seq, 0, True)
+    ok("a sequence's clocks add up to the bars in its header",
+       not one["suspect"] and one["ticks"] == 4 * 384,
+       (one["ticks"], one["expect"]))
+    ok("its tempo and time signature are read",
+       one["tempo"] == 120 and one["num"] == 4 and one["den"] == 2,
+       (one["tempo"], one["num"], one["den"]))
 
     print("\n%s" % ("all passed" if not fails else "FAILED: " + ", ".join(fails)))
     return 1 if fails else 0
