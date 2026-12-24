@@ -327,6 +327,9 @@ def main():
        "SHELF1" in txt and "What is on each disk" in txt
        and "Banks, and the disks each one needs" in txt, txt[:200])
 
+    ok("the file listing uses no pipe table, which many markdown readers cannot show",
+       "| --- |" not in txt and "```" in txt, txt[:300])
+
     wrapped = os.path.join(shelf, "wrapped.img")
     open(wrapped, "wb").write(b"EXTENDED CPC DSK File\r\n" + bytes(2000))
     r = run(cat, shelf, "-o", rep)

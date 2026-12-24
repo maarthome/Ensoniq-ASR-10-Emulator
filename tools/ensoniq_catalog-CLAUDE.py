@@ -152,17 +152,19 @@ def report(disks, bad, md):
         w("")
         w("%s, %d blocks, %d file(s)" % (d["machine"], d["blocks"], len(d["files"])))
         w("")
+        # One file to a line in a fenced block. A pipe table is a GitHub extension that
+        # plenty of markdown readers show as raw pipes, while a fenced block is core
+        # markdown: it renders everywhere and stays lined up unrendered as well.
         if md:
-            w("| File | Type | Blocks | In |")
-            w("| --- | --- | ---: | --- |")
+            w("```")
         for f in sorted(d["files"], key=lambda x: (x["dir"], x["name"])):
             part = " (part %d)" % f["index"] if f["index"] else ""
-            if md:
-                w("| %s%s | %s | %d | %s |" % (f["name"], part, ec.type_name(f["type"]),
-                                              f["length"], f["dir"] or "root"))
-            else:
-                w("   %-14s %-14s %5d  %s" % (f["name"] + part, ec.type_name(f["type"]),
-                                              f["length"], f["dir"] or "root"))
+            where = "" if f["dir"] in ("", "root") else "   in " + f["dir"]
+            w("%s%-14s %-14s %5d blocks%s"
+              % ("" if md else "   ", f["name"] + part, ec.type_name(f["type"]),
+                 f["length"], where))
+        if md:
+            w("```")
         w("")
 
     # --- banks and the disks they need --------------------------------------
