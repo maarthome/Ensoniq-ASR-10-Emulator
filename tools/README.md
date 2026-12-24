@@ -159,3 +159,13 @@ Sectors come out ordered by cylinder, head then sector number. A sector the cont
 flagged, and a track that read as nothing at all, are filled with blanks rather than
 dropped, so nothing after them shifts - and both are named in the report, with the
 geometry and the volume label, so a bad read cannot pass for a good one.
+
+### `ensoniq_catalog-CLAUDE.py` - what is on the shelf, and what each bank needs
+
+    python3 ensoniq_catalog-CLAUDE.py ~/floppies
+
+Reads every image in a folder and writes CATALOG.md: one section per disk with its label
+and every file on it, then a bank section naming, for each bank, the disks it asks for and
+whether each is present. A bank holds references rather than sounds, so this says in
+advance which floppies a bank will call for. It also lists disks the banks want that are
+missing, and instruments saved in parts across disks. Read-only.

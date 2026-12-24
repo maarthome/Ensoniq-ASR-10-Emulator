@@ -288,6 +288,30 @@ def main():
     ok("a file that is not a .dsk is refused", r.returncode != 0,
        (r.stdout + r.stderr)[-80:])
 
+    # the catalogue: reads a shelf, lists the files, and says which disks a bank needs
+    cat = os.path.join(HERE, "ensoniq_catalog-CLAUDE.py")
+    shelf = os.path.join(tmp, "shelf")
+    os.makedirs(shelf)
+    v = os.path.join(shelf, "one.img")
+    mk = run(os.path.join(HERE, "ensoniq_mkdrive-CLAUDE.py"), v, "--mb", "50",
+             "--label", "SHELF1")
+    ok("a volume to catalogue is made", mk.returncode == 0 and os.path.exists(v),
+       (mk.stdout + mk.stderr)[-200:])
+    rep = os.path.join(tmp, "cat.md")
+    r = run(cat, shelf, "-o", rep)
+    ok("the catalogue reads a volume and writes its report",
+       r.returncode == 0 and os.path.exists(rep), (r.stdout + r.stderr)[-200:])
+    txt = open(rep, encoding="utf-8").read()
+    ok("the report names the disk and has both sections",
+       "SHELF1" in txt and "What is on each disk" in txt
+       and "Banks, and the disks each one needs" in txt, txt[:200])
+
+    wrapped = os.path.join(shelf, "wrapped.img")
+    open(wrapped, "wb").write(b"EXTENDED CPC DSK File\r\n" + bytes(2000))
+    r = run(cat, shelf, "-o", rep)
+    ok("a still-wrapped container is named with the way to fix it",
+       "not a plain image" in open(rep, encoding="utf-8").read(), r.stdout[-200:])
+
     print("\n%s" % ("all passed" if not fails else "FAILED: " + ", ".join(fails)))
     return 1 if fails else 0
 
