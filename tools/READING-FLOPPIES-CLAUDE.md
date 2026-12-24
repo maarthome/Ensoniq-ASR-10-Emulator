@@ -90,16 +90,32 @@ This needs **no floppy drive, no SAMdisk and no driver** — only Python — so 
 whichever machine holds the images. Double-click it to do the folder it sits in, or give
 it a folder.
 
+Afterwards the folder looks like this:
+
+```
+Floppies\
+    AD-003-2-be-converted.img     the original, kept
+    CEES-2-be-converted.dsk       the original, kept
+    GoodAlready.img               untouched: already plain sectors
+    converted\
+        AD-003.img                ready for the ASR-10
+        CEES.img                  ready for the ASR-10
+```
+
+So the converted images sit together in `converted`, under the names the originals had,
+and every original is still there under a name that says what happened to it. **Nothing
+is deleted and nothing is overwritten.** Once you are satisfied with the images you can
+delete the `-2-be-converted` files yourself.
+
 Files are chosen by what is inside them rather than by their name, so a container somebody
 renamed to `.img` is still found, and an image that is already plain sectors is left
-alone. Each image is named after the disk's label. Two disks sharing a label become `-2`
-and `-3` rather than overwriting, and running it twice over the same folder recognises
-what it already wrote instead of piling up copies.
+alone. Run it twice and the second run finds nothing to do.
 
 Or without the batch:
 
 ```bash
-python ensoniq_fromdsk-CLAUDE.py . --by-label
+python ensoniq_fromdsk-CLAUDE.py . --original-names
+python ensoniq_fromdsk-CLAUDE.py . --by-label      # name images after the disk label instead
 ```
 
 ## 3. Cataloguing the collection

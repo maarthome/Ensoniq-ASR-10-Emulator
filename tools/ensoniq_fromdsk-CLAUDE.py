@@ -54,6 +54,30 @@ def tracks_of(d):
         off += sizes[i]
 
 
+MARK = "-2-be-converted"
+
+
+def step_aside(src):
+    """Renames a container to <name>-2-be-converted so the image can take its name.
+
+    The point is that the folder ends up holding the images under the names you already
+    know, with the originals still beside them under an obvious name rather than deleted -
+    if a conversion ever turns out wrong, the thing it was made from is still there.
+    """
+    folder, name = os.path.split(src)
+    stem, ext = os.path.splitext(name)
+    if stem.endswith(MARK):                    # already moved aside on an earlier run
+        return src
+    target = os.path.join(folder, stem + MARK + ext)
+    n = 1
+    while os.path.exists(target):
+        n += 1
+        target = os.path.join(folder, "%s%s-%d%s" % (stem, MARK, n, ext))
+    os.rename(src, target)
+    print("   %s renamed to %s" % (name, os.path.basename(target)))
+    return target
+
+
 def whole_clean(out, flagged, empty, ens):
     """A disk is only done if it is whole, every sector read, and it is an Ensoniq volume."""
     return len(out) in (1638400, 819200) and not flagged and not empty and ens
@@ -160,12 +184,20 @@ def main():
     ap.add_argument("--by-label", action="store_true",
                     help="name each image after the volume label on the disk rather "
                          "than after the file it came from")
+    ap.add_argument("--original-names", action="store_true",
+                    help="give the converted image the name the container had, and "
+                         "rename the container to <name>-2-be-converted. Nothing is "
+                         "deleted and nothing is overwritten.")
     ap.add_argument("--size", type=int, default=512, metavar="N",
                     help="bytes a sector (default 512)")
     a = ap.parse_args()
+    if a.by_label and a.original_names:
+        sys.exit("--by-label and --original-names each decide the name, so pick one.")
 
     if os.path.isdir(a.dsk):
-        outdir = a.image or a.dsk
+        # The images go in a subfolder of their own, so the folder you started with keeps
+        # only the originals and you can see at a glance what came out.
+        outdir = a.image or os.path.join(a.dsk, "converted")
         if not os.path.isdir(outdir):
             os.makedirs(outdir)
         jobs = []
@@ -177,11 +209,14 @@ def main():
                 head = f.read(len(EXT))
             if head[:len(EXT)] == EXT or head[:len(STD)] == STD:
                 stem = os.path.splitext(name)[0]
+                if stem.endswith(MARK) and a.original_names:
+                    continue                   # its image was made on an earlier run
                 jobs.append((src, os.path.join(outdir, stem + ".img")))
         if not jobs:
-            sys.exit("no SAMdisk .dsk files in %s - nothing in it starts with the words "
-                     "a CPC DSK file starts with." % a.dsk)
-        print("%d file(s) to unwrap\n" % len(jobs))
+            sys.exit("nothing to unwrap in %s - no file in it starts with the words a "
+                     "SAMdisk container starts with. Images that are already plain "
+                     "sectors need nothing doing to them." % a.dsk)
+        print("%d file(s) to unwrap, into %s\n" % (len(jobs), outdir))
     else:
         out = a.image or os.path.splitext(a.dsk)[0] + ".img"
         if os.path.isdir(out):
@@ -190,7 +225,9 @@ def main():
 
     clean = 0
     for src, dst in jobs:
-        if os.path.abspath(src) == os.path.abspath(dst):
+        if a.original_names:
+            src = step_aside(src)              # the container moves out of the way first
+        elif os.path.abspath(src) == os.path.abspath(dst):
             dst = os.path.splitext(dst)[0] + "-raw.img"
         _, _, ok = convert(src, dst, a.size, a.by_label)
         clean += 1 if ok else 0

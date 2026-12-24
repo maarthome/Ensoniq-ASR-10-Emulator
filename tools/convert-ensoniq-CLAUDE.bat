@@ -13,6 +13,9 @@ rem SAMdisk writes its own container by default, and renaming one to .img does n
 rem change what is inside - which is why the tools reject what is in fact a perfectly
 rem good read. Files are picked by what is in them, not by what they are called, so a
 rem container named .img is found and a plain image is left alone.
+rem
+rem The converted images go into a "converted" subfolder under the names the originals
+rem had, and each original is renamed to <name>-2-be-converted. Nothing is deleted.
 setlocal
 
 set HERE=%~dp0
@@ -28,17 +31,17 @@ echo.
 echo Looking in %SRC%
 echo.
 if "%DST%"=="" goto inplace
-python "%HERE%ensoniq_fromdsk-CLAUDE.py" "%SRC%" "%DST%" --by-label
+python "%HERE%ensoniq_fromdsk-CLAUDE.py" "%SRC%" "%DST%" --original-names
 goto finished
 :inplace
-python "%HERE%ensoniq_fromdsk-CLAUDE.py" "%SRC%" --by-label
+python "%HERE%ensoniq_fromdsk-CLAUDE.py" "%SRC%" --original-names
 goto finished
 
 :finished
 echo.
-echo Each image is named after the disk's own label. Two disks sharing a label get
-echo -2 and -3 rather than overwriting, and running this again over the same folder
-echo leaves what it already made alone.
+echo The converted images are in the "converted" subfolder, under the names the
+echo originals had. Each original has been renamed to <name>-2-be-converted so you
+echo can see what has been dealt with. Nothing was deleted and nothing overwritten.
 echo.
 echo Anything reported as not whole should be read again; combine the tries with
 echo ensoniq_merge-CLAUDE.py.

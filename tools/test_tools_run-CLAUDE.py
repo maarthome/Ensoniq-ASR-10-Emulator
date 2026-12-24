@@ -283,6 +283,27 @@ def main():
        "already there and identical" in r.stdout and sorted(os.listdir(out)) == ["TESTVOL.img"],
        sorted(os.listdir(out)))
 
+    # --original-names: the image takes the container's name in a converted/ subfolder,
+    # and the container is renamed out of the way rather than deleted
+    on = os.path.join(tmp, "orignames")
+    os.makedirs(on)
+    open(os.path.join(on, "Cees.img"), "wb").write(edsk(80, 2, 10))
+    open(os.path.join(on, "plain.img"), "wb").write(bytes(819200))
+    r = run(fd, on, "--original-names")
+    left = sorted(os.listdir(on))
+    ok("the container is renamed and the image takes its name",
+       "Cees-2-be-converted.img" in left
+       and os.path.exists(os.path.join(on, "converted", "Cees.img")), left)
+    ok("an image that is already plain sectors is left alone",
+       "plain.img" in left, left)
+    r = run(fd, on, "--original-names")
+    ok("a second run finds nothing left to do",
+       sorted(os.listdir(on)) == left and os.listdir(os.path.join(on, "converted"))
+       == ["Cees.img"], (r.stdout + r.stderr)[-150:])
+    r = run(fd, on, "--original-names", "--by-label")
+    ok("asking for both naming schemes is refused", r.returncode != 0,
+       (r.stdout + r.stderr)[-80:])
+
     open(src, "wb").write(b"not a dsk at all" + bytes(500))
     r = run(fd, src, dst)
     ok("a file that is not a .dsk is refused", r.returncode != 0,
