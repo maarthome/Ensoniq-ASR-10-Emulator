@@ -416,6 +416,37 @@ def do_file(data, name, kind, is_song, outdir, channels, made):
         print("   %s: could not be read (%s)" % (name, e))
         return
 
+    if is_song and not steps:
+        # A song with an empty step list. It is then a container: it carries sequences
+        # and perhaps its own tracks, but no arrangement. Writing each sequence out is
+        # the honest thing - laying them end to end would invent an order nobody chose.
+        # This is how a sequence can be playable on the machine while appearing nowhere
+        # in any disk listing.
+        wrote = 0
+        for num, sq in sorted(seqs.items()):
+            if not any(sq["tracks"]):
+                continue
+            nm = "".join(c if c.isalnum() or c in "-_ " else "_" for c in sq["name"]).strip()
+            tr = [events_to_pairs(sq["tracks"][t], channels[t % len(channels)])
+                  for t in range(8)]
+            path = os.path.join(outdir, (nm or "%s seq %d" % (safe, num)) + ".mid")
+            nt = write_midi(path, sq, ppq, channels, (), tr)
+            notes = sum(1 for x in tr for ev in x if ev[1][0] & 0xF0 == 0x90)
+            print("   %-16s %d track(s), %5d notes   (inside %s, which has no step list)"
+                  % (os.path.basename(path), nt, notes, name))
+            made.append(path)
+            wrote += 1
+        if song and any(song["tracks"]):
+            tr = [events_to_pairs(song["tracks"][t], channels[t % len(channels)])
+                  for t in range(8)]
+            path = os.path.join(outdir, safe + " (song tracks).mid")
+            write_midi(path, song, ppq, channels, (), tr)
+            made.append(path)
+            wrote += 1
+        if not wrote:
+            print("   %s: nothing playable in it" % name)
+        return
+
     if is_song:
         tracks, markers, lines = flatten(seqs, steps, song, channels)
         base = song or (list(seqs.values())[0] if seqs else None)

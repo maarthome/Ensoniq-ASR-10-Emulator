@@ -405,6 +405,25 @@ def main():
         ok("the step list names the sequence and its repeats",
            "TESTSEQ" in txt and "x2" in txt, txt)
 
+    # A song whose step list is empty is a container: it carries sequences but no
+    # arrangement. Its sequences still have to come out - a real disk had a 70-bar
+    # sequence that was being thrown away.
+    nosteps = bytearray(32)
+    nosteps[4:0x1C] = name16("** SONG **")
+    struct.pack_into(">H", nosteps, 28, 0)
+    nosteps += b"\x80\xe9"
+    nosteps = epsl(len(nosteps)) + bytes(nosteps[4:])
+    song2 = bytearray(0x154)
+    song2[8:12] = epsl(0x154)
+    song2[0x0C:0x10] = epsl(0x154 + len(nosteps))
+    blob2 = bytes(song2) + nosteps + seq
+    out2 = os.path.join(tmp, "nosteps")
+    os.makedirs(out2)
+    made2 = []
+    em.do_file(blob2, "** SONG **", "plus", True, out2, list(range(8)), made2)
+    ok("a song with no steps still yields the sequences inside it",
+       any(f.startswith("TESTSEQ") for f in os.listdir(out2)), sorted(os.listdir(out2)))
+
     one = em.parse_sequence(seq, 0, True)
     ok("a sequence's clocks add up to the bars in its header",
        not one["suspect"] and one["ticks"] == 4 * 384,

@@ -37,6 +37,7 @@ def _load(name, mod):
 
 ec = _load("ensoniq_copy-CLAUDE.py", "ec")
 eb = _load("ensoniq_bank-CLAUDE.py", "eb")
+em = _load("ensoniq_midi-CLAUDE.py", "em")
 
 # Which machine wrote a disk, judged by the file types on it: each generation added its
 # own codes for banks, songs and effects.
@@ -76,6 +77,20 @@ def gather(paths):
             bad.append((path, "no ID mark at block 1, so not an Ensoniq volume"))
             continue
         files = ec.all_files(vol)
+        # A song file carries its sequences inside it - they are not directory entries,
+        # so no listing shows them, which is why a song can play a sequence that appears
+        # to be nowhere on the disk. Look inside and name them.
+        inner = {}
+        for f in em.seq_files(vol):
+            if f["type"] not in em.SONG_TYPES:
+                continue
+            try:
+                blob = b"".join(vol.rb(x) for x in vol.follow(f["first"], f["length"]))
+                seqs, steps, _ = em.song_sequences(blob, em.SONG_TYPES[f["type"]] == "plus")
+                inner[f["name"]] = ([(n, sq["name"], sq["bars"]) for n, sq in sorted(seqs.items())],
+                                    len(steps))
+            except Exception:
+                pass
         banks = []
         eb.walk(vol, ec.ROOT_BLOCK, [], banks)
         for b in banks:
@@ -97,7 +112,7 @@ def gather(paths):
                                    "label": f["label"], "own": f["own_disk"],
                                    "path": f["path"]})
         disks.append({"path": path, "label": vol.label(), "blocks": vol.total,
-                      "files": files, "banks": banks,
+                      "files": files, "banks": banks, "inner": inner,
                       "machine": machine_of(set(f["type"] for f in files))})
         vol.close()
     return disks, bad
@@ -166,6 +181,20 @@ def report(disks, bad, md):
         if md:
             w("```")
         w("")
+        for song, (seqs, nsteps) in sorted(d.get("inner", {}).items()):
+            if not seqs:
+                continue
+            w("The song %s holds %d sequence(s) of its own, in %d step(s). They are not "
+              "files on the disk, so nothing else lists them, but they load and play "
+              "with the song:" % (song, len(seqs), nsteps))
+            w("")
+            if md:
+                w("```")
+            for num, nm, bars in seqs:
+                w("%s%-12s  %2d  %3d bars" % ("" if md else "   ", nm, num, bars))
+            if md:
+                w("```")
+            w("")
 
     # --- banks and the disks they need --------------------------------------
     rule()
