@@ -5,14 +5,17 @@ rem
 rem   read-ensoniq-CLAUDE.bat              insert a disk, press Enter, repeat
 rem   read-ensoniq-CLAUDE.bat AD-003       read one disk, saved as AD-003.img
 rem   read-ensoniq-CLAUDE.bat AD-003 b:    the same, from drive B:
-rem   read-ensoniq-CLAUDE.bat /convert     unwrap every .dsk already in this folder
+rem   read-ensoniq-CLAUDE.bat /convert     unwrap every container already in this folder
 rem
-rem SAMdisk is read into first, because its .dsk keeps a record of what was on every
-rem track, and that is then unwrapped into a plain .img. With Python here the unwrapping
-rem is done by ensoniq_fromdsk-CLAUDE.py, which names the image after the disk's own
-rem label, fills any unreadable sector so nothing after it shifts, and says whether the
-rem disk came off whole. Without Python, SAMdisk does the unwrapping and you name the
-rem disks yourself.
+rem SAMdisk is read into first, because its container keeps a record of what was on
+rem every track, and that is then unwrapped into a plain .img. Only .img files are left
+rem in the folder; the containers go into containers\ in case a disk needs a second
+rem try.
+rem
+rem With Python here the unwrapping is done by ensoniq_fromdsk-CLAUDE.py, which names
+rem the image after the disk's own label, fills any unreadable sector so nothing
+rem after it shifts, and says whether the disk came off whole. Without Python,
+rem SAMdisk does the unwrapping and you name the disks yourself.
 setlocal
 
 set DRV=%~2
@@ -89,9 +92,19 @@ if defined PY goto pyconv
 samdisk "%DISK%.dsk" "%DISK%.img"
 if errorlevel 1 goto readfail
 call :checksize "%DISK%.img"
-goto :eof
+goto tidy
 :pyconv
 %PY% "%DISK%.dsk" --by-label
+
+:tidy
+rem Only .img files are left here: the plain images the ASR-10 reads. SAMdisk's own
+rem container goes into containers\, keeping its .dsk name - it is one, and calling a
+rem container .img is exactly what made a shelf of perfectly good reads look unreadable.
+rem It is worth keeping: it records which sectors gave trouble, and ensoniq_merge can
+rem use a second try of the same disk.
+if not exist "%DISK%.dsk" goto :eof
+if not exist containers md containers
+move /y "%DISK%.dsk" containers\ >nul
 goto :eof
 
 rem --- unwrap every .dsk already here --------------------------------------------
@@ -111,7 +124,7 @@ goto done
 :noneither
 echo Converting needs either Python with ensoniq_fromdsk-CLAUDE.py next to this script,
 echo or SAMdisk on the PATH. Neither is here. Python is the better of the two: it finds
-echo the containers whatever they are named, names each image after the disk's own
+echo the containers whatever they are named, names each image after the disk's
 echo label, and will not overwrite anything.
 goto done
 

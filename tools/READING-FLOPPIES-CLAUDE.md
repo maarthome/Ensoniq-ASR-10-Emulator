@@ -73,9 +73,25 @@ read-ensoniq-CLAUDE.bat AD-003 b:
 ```
 
 Each disk is read in two passes. The first probes every track for how many sectors it
-really holds and writes a `.dsk`, which records any sector that gave trouble. The second
-unwraps that into the plain `.img`. Both are kept. A disk takes a minute or two, and noise
-from the drive is normal.
+really holds; the second unwraps that into the plain `.img`. A disk takes a minute or
+two, and noise from the drive is normal.
+
+Only `.img` files are left in the folder:
+
+```
+Floppies\
+    AD-003.img          ready for the ASR-10
+    CEES001.img         ready for the ASR-10
+    containers\
+        AD-003.dsk      SAMdisk's own file, kept
+        CEES001.dsk
+```
+
+The containers keep their `.dsk` name on purpose. They genuinely are containers, and
+calling one `.img` is exactly what made a shelf of perfectly good reads look unreadable.
+They are worth keeping rather than deleting: each records which sectors gave trouble,
+and `ensoniq_merge-CLAUDE.py` can combine a second try of a disk that read badly. Delete
+the folder once you are happy with the images.
 
 ## 2. Converting disks you have already read
 
