@@ -17,6 +17,16 @@ import argparse
 import os
 import sys
 
+# Piping into head or less closes the pipe early; without this Python reports that as an
+# error after the output the user asked for. SIGPIPE is absent on Windows, so this is
+# guarded rather than assumed.
+try:
+    import signal
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+except (ImportError, AttributeError, ValueError):
+    pass
+
+
 EXT = b"EXTENDED CPC DSK File"
 STD = b"MV - CPC"
 

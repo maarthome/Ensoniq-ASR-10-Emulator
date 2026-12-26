@@ -32,6 +32,16 @@ import importlib.util
 import os
 import sys
 
+# Piping into head or less closes the pipe early; without this Python reports that as an
+# error after the output the user asked for. SIGPIPE is absent on Windows, so this is
+# guarded rather than assumed.
+try:
+    import signal
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+except (ImportError, AttributeError, ValueError):
+    pass
+
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 _spec = importlib.util.spec_from_file_location("ec", os.path.join(HERE, "ensoniq_copy-CLAUDE.py"))
 ec = importlib.util.module_from_spec(_spec)

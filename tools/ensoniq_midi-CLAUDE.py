@@ -33,6 +33,16 @@ import os
 import struct
 import sys
 
+# Piping into head or less closes the pipe early; without this Python reports that as an
+# error after the output the user asked for. SIGPIPE is absent on Windows, so this is
+# guarded rather than assumed.
+try:
+    import signal
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+except (ImportError, AttributeError, ValueError):
+    pass
+
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
