@@ -9,6 +9,7 @@ real: --help, and once on a volume made for it.
 """
 import importlib.util
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -431,6 +432,28 @@ def main():
     ok("its tempo and time signature are read",
        one["tempo"] == 120 and one["num"] == 4 and one["den"] == 2,
        (one["tempo"], one["num"], one["den"]))
+
+    # --group: the root holds 39 entries and no more, so a drive with many disks keeps
+    # them inside a directory per machine, and a bank's path gains a level to reach them
+    gdir = os.path.join(tmp, "gfl")
+    os.makedirs(gdir)
+    mkd = os.path.join(HERE, "ensoniq_mkdrive-CLAUDE.py")
+    for n, (lab, mb) in enumerate((("ASRDISK", 2), ("EPSDISK", 1))):
+        q = os.path.join(gdir, "d%d.img" % n)
+        run(mkd, q, "--mb", str(mb), "--label", lab)
+    gd = os.path.join(tmp, "grouped.hd")
+    run(mkd, gd, "--mb", "60", "--label", "GRPTEST")
+    r = run(os.path.join(HERE, "ensoniq_copy-CLAUDE.py"), gdir, gd, "--group", "--write")
+    ok("copying with --group makes a group per machine",
+       "new group" in r.stdout, r.stdout[-300:])
+    pr = run(os.path.join(HERE, "ensoniq_probe-CLAUDE.py"), gd)
+    rootnames = re.findall(r"^\s*\d+:\s+2 (\S[^ ]*(?: \S+)?)\s{2,}", pr.stdout, re.M)
+    ok("the root holds groups rather than the disks themselves",
+       rootnames and all(n.startswith(("ASR", "EPS")) for n in rootnames), rootnames)
+    r2 = run(os.path.join(HERE, "ensoniq_relink-CLAUDE.py"), gd,
+             "--floppies", gdir, "--id", "0", "--write")
+    ok("relinking a grouped drive runs without error", r2.returncode == 0,
+       (r2.stdout + r2.stderr)[-200:])
 
     print("\n%s" % ("all passed" if not fails else "FAILED: " + ", ".join(fails)))
     return 1 if fails else 0

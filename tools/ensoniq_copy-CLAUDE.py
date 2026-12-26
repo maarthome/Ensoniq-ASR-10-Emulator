@@ -373,8 +373,43 @@ def floppy_files(fl):
     return out
 
 
-def copy_floppy(fl, hd, dirname, do_write, log):
-    """One floppy into one new sub-directory of hd's root. Returns blocks used."""
+# Which machine wrote a disk. The file types are the sure sign: each generation added its
+# own codes for banks, songs and effects. A disk holding only instruments carries no such
+# code, and there the size settles it - the ASR-10 writes 1600 KB where the EPS-16 Plus
+# writes 800 KB.
+BY_MACHINE = (("ASR-10", (28, 29, 30, 32, 33)), ("EPS-16 PLUS", (23, 24, 25, 26, 27)),
+              ("EPS", (4, 5, 6)))
+
+
+def machine_of(fl, files):
+    kinds = set(f["type"] for f in files)
+    for name, codes in BY_MACHINE:
+        if kinds & set(codes):
+            return name
+    return "ASR-10" if fl.total > 2400 else "EPS-16 PLUS"
+
+
+def make_group(hd, name):
+    """An empty directory in the root, to hold disks. Returns its first block."""
+    blocks = hd.alloc(2)
+    if blocks[1] != blocks[0] + 1:
+        raise IOError("could not place a directory in two blocks next to each other")
+    first = bytearray(BLK)
+    first[0:ENT] = make_entry(T_PARENT, "", 0, 0, ROOT_BLOCK)
+    second = bytearray(BLK)
+    second[-2:] = b"DR"
+    hd.wb(blocks[0], bytes(first))
+    hd.wb(blocks[1], bytes(second))
+    hd.chain(blocks[0], blocks)
+    slot = hd.free_slot(ROOT_BLOCK)
+    if slot is None:
+        raise IOError("the drive's root directory is full")
+    hd.put_entry(ROOT_BLOCK, slot, make_entry(T_DIR, name, 2, 2, blocks[0]))
+    return blocks[0]
+
+
+def copy_floppy(fl, hd, dirname, do_write, log, parent=ROOT_BLOCK):
+    """One floppy into one new directory of hd, inside `parent`. Returns blocks used."""
     files = floppy_files(fl)
     if not files:
         log("    nothing on it")
@@ -392,7 +427,7 @@ def copy_floppy(fl, hd, dirname, do_write, log):
     if dblocks[1] != dblocks[0] + 1:
         raise IOError("could not place a directory in two blocks next to each other")
     first = bytearray(BLK)
-    first[0:ENT] = make_entry(T_PARENT, "", 0, 0, ROOT_BLOCK)
+    first[0:ENT] = make_entry(T_PARENT, "", 0, 0, parent)
     second = bytearray(BLK)
     second[-2:] = b"DR"
     hd.wb(dblocks[0], bytes(first))
@@ -417,10 +452,10 @@ def copy_floppy(fl, hd, dirname, do_write, log):
                      moved_entry(f["entry"], len(dst), contiguous_from(dst), dst[0]))
         used += len(dst)
 
-    slot = hd.free_slot(ROOT_BLOCK)
+    slot = hd.free_slot(parent)
     if slot is None:
-        raise IOError("the drive's root directory is full")
-    hd.put_entry(ROOT_BLOCK, slot, make_entry(T_DIR, dirname, 2, 2, dblocks[0]))
+        raise IOError("the directory this disk goes in is full, 39 entries is the limit")
+    hd.put_entry(parent, slot, make_entry(T_DIR, dirname, 2, 2, dblocks[0]))
     hd.flush_fat()
     return used
 
@@ -495,6 +530,12 @@ def main():
     ap.add_argument("--again", action="store_true",
                     help="copy a floppy the drive already holds, under a new name; without "
                          "this such a floppy is skipped so each lands once")
+    ap.add_argument("--group", action="store_true",
+                    help="put each disk inside a directory for the machine that wrote it "
+                         "(ASR-10, EPS-16 PLUS, EPS) rather than in the root. The root "
+                         "holds only 39 entries, so without this a drive takes 38 disks "
+                         "at most; with it, each group takes 39 and the root holds the "
+                         "groups")
     ap.add_argument("--name", choices=("label", "file"), default="label",
                     help="name each directory after the floppy's own disk label (default) "
                          "or after the image's file name")
@@ -502,6 +543,7 @@ def main():
     a.floppydir = os.path.expanduser(a.floppydir)   # the shell does this on Linux, not on Windows
     a.hd = os.path.expanduser(a.hd)
 
+    groups = None                                  # filled from the drive on the first floppy
     imgs = sorted(os.path.join(a.floppydir, n) for n in os.listdir(a.floppydir)
                   if os.path.splitext(n)[1].lower() in RAW_EXT)
     skipped = sorted(n for n in os.listdir(a.floppydir)
@@ -562,11 +604,17 @@ def main():
     for p in imgs:
         fl = Volume(p)
         base = os.path.basename(p)
+        if a.group and groups is None:
+            groups = dict((shown(bytes(e[2:14])), be(e[18:22]))
+                          for e in hd.dir_entries(ROOT_BLOCK) if e[1] == T_DIR
+                          and shown(bytes(e[2:14])) in [m[0] for m in BY_MACHINE])
         if not fl.is_ensoniq():
             print("  %s\n    not an Ensoniq floppy, skipped" % base)
             fl.close()
             continue
         want = fl.label() if a.name == "label" else os.path.splitext(base)[0]
+        # A disk with no label would otherwise all be called DISK and collide, so an
+        # unlabelled one is named after its file instead.
         want = ens_name(want or os.path.splitext(base)[0]).strip() or "DISK"
         if want in taken and not a.again:
             # Each floppy lands once. Copying it again would spend another of the root's 39
@@ -585,8 +633,17 @@ def main():
         to_copy += 1
         if name != want:
             print("    the drive already holds %s, so this one goes in as %s" % (want, name))
+        parent = ROOT_BLOCK
+        if a.group:
+            kind = machine_of(fl, floppy_files(fl))
+            if kind not in groups:
+                print("    new group %s" % kind)
+                groups[kind] = make_group(hd, kind) if a.write else ROOT_BLOCK
+            else:
+                print("    into %s" % kind)
+            parent = groups[kind]
         try:
-            total += copy_floppy(fl, hd, name, a.write, print)
+            total += copy_floppy(fl, hd, name, a.write, print, parent)
         except IOError as e:
             hd.discard_fat()                       # leave the drive as it was
             print("    ! %s - nothing of this floppy was kept" % e)

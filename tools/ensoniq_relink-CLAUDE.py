@@ -59,12 +59,26 @@ def file_number(vol, dir_first, name, kind):
     return None
 
 
-def root_dirs(vol):
-    """Each directory in the root, by name, as (its file number, its first block)."""
+def root_dirs(vol, first=None, prefix=(), depth=0):
+    """Every directory on the drive, by name, as (the path of file numbers to it, its block).
+
+    The root holds 39 entries and no more, so a drive with many disks keeps them inside a
+    directory per machine. A disk is then two levels down, and the path written into a bank
+    has to say so: a reference has room for twelve numbers on the ASR-10, six on the 16+.
+    A disk found nearer the root wins, so an ungrouped drive behaves exactly as before.
+    """
     out = {}
-    for n, e in enumerate(eb.numbered(vol, ec.ROOT_BLOCK), 1):
-        if e[1] == ec.T_DIR:
-            out[ec.shown(bytes(e[2:14]))] = (n, ec.be(e[18:22]))
+    if depth > 3:
+        return out
+    for n, e in enumerate(eb.numbered(vol, ec.ROOT_BLOCK if first is None else first), 1):
+        if e[1] != ec.T_DIR:
+            continue
+        name = ec.shown(bytes(e[2:14]))
+        block = ec.be(e[18:22])
+        path = list(prefix) + [n]
+        out.setdefault(name, (path, block))
+        for k, v in root_dirs(vol, block, path, depth + 1).items():
+            out.setdefault(k, v)
     return out
 
 
@@ -166,17 +180,23 @@ def main():
                 lines.append("    %s  %s is not a directory on the drive" % (who, label))
                 left += 1
                 continue
-            dnum, dblock = dirs[label]
+            dpath, dblock = dirs[label]
             fnum = file_number(drive, dblock, fname, fkind)
             if fnum is None:
                 lines.append("    %s  %s is not in %s on the drive" % (who, fname, label))
                 left += 1
                 continue
-            lines.append("    %s  %-12s %s %s  ->  %s %d.%d"
+            newpath = dpath + [fnum]
+            if len(newpath) > (12 if fib_len == 28 else 6):
+                lines.append("    %s  %s is nested too deep for this bank to reach"
+                             % (who, fname))
+                left += 1
+                continue
+            lines.append("    %s  %-12s %s %s  ->  %s %s"
                          % (who, fname, label + ("" if f["label"] else " (its own disk)"),
-                            ".".join(str(n) for n in f["path"]),
-                            own_label, dnum, fnum))
-            set_reference(data, t, fib_len, device, own_label, [dnum, fnum])
+                            ".".join(str(n) for n in f["path"]), own_label,
+                            ".".join(str(n) for n in newpath)))
+            set_reference(data, t, fib_len, device, own_label, newpath)
             touched = True
             changed += 1
         if lines:
