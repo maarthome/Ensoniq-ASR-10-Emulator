@@ -472,8 +472,21 @@ def join_parts(hd, log, do_write):
     0, and the later parts' directory entries go. No data moves - only the chain.
 
     Done during the copy, because it changes the file numbers that a relinked bank uses."""
-    dirs = [(shown(e[2:14]), be(e[18:22]))
-            for e in hd.dir_entries(ROOT_BLOCK) if e[1] == T_DIR]
+    # Every directory on the drive, not only the root's. With --group the disks sit inside
+    # a directory per machine, and looking only at the root found no files at all - so
+    # nothing was joined, and the machine went on asking for part 2 of a split instrument.
+    def all_dirs(first, depth=0):
+        out = []
+        if depth > 3:
+            return out
+        for e in hd.dir_entries(first):
+            if e[1] == T_DIR:
+                blk = be(e[18:22])
+                out.append((shown(e[2:14]), blk))
+                out += all_dirs(blk, depth + 1)
+        return out
+
+    dirs = all_dirs(ROOT_BLOCK)
     groups = {}
     for dname, dblock in dirs:
         for i, e in enumerate(hd.dir_entries(dblock)):
