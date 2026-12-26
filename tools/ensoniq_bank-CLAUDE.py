@@ -53,10 +53,25 @@ BANK_TYPES = (4, 23, 30)
 OS_TYPES = (1, 27, 32)
 
 
-def numbered(vol, dir_first):
-    """The files of a directory in the order the machine numbers them, from 1."""
-    return [e for e in vol.dir_entries(dir_first)
-            if e[1] not in (ec.T_FREE, ec.T_PARENT) and e[1] not in OS_TYPES]
+def numbered(vol, dir_first, with_deleted=False):
+    """The files of a directory in the order the machine numbers them, from 1.
+
+    Deleting a file sets its type to zero but leaves the entry, name and all, in place -
+    and everything after it moves up a number. A bank saved before the deletion still
+    asks for the old number, so with_deleted counts those entries again and restores the
+    numbering as it was. Only entries that still carry a name are counted: a slot never
+    used holds nothing to count.
+    """
+    out = []
+    for e in vol.dir_entries(dir_first):
+        if e[1] == ec.T_PARENT or e[1] in OS_TYPES:
+            continue
+        if e[1] == ec.T_FREE:
+            if with_deleted and ec.shown(bytes(e[2:14])).strip():
+                out.append(e)
+            continue
+        out.append(e)
+    return out
 ASR, EPS16, EPS, UNKNOWN = "ASR-10", "EPS-16 Plus", "EPS", "unknown"
 
 
@@ -112,7 +127,7 @@ def device_text(d):
     return "device %d" % d
 
 
-def resolve(vol, path):
+def resolve(vol, path, with_deleted=False):
     """Walks a path of file numbers from a volume's root.
 
     The numbers are the file numbers the machine shows in LOAD mode: positions in the
@@ -123,7 +138,7 @@ def resolve(vol, path):
     Returns (type, name, how many numbers were used) or None with a reason."""
     cur = ec.ROOT_BLOCK
     for i, n in enumerate(path):
-        files = numbered(vol, cur)
+        files = numbered(vol, cur, with_deleted)
         if n < 1 or n > len(files):
             return None, "wants file %d of %d" % (n, len(files))
         e = files[n - 1]

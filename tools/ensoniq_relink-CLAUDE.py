@@ -138,6 +138,7 @@ def main():
     print("%s\n" % ("writing" if a.write else "a dry run - nothing is written"))
 
     banks, changed, left = [], 0, 0
+    shifty = set()
     eb.walk(drive, ec.ROOT_BLOCK, [], banks)
     for b in banks:
         blocks = drive.follow(b["first"], b["length"])
@@ -179,6 +180,24 @@ def main():
                 left += 1
                 continue
             got, why = eb.resolve(src, f["path"])
+            back = ""
+            if any(e[1] == ec.T_FREE and ec.shown(bytes(e[2:14])).strip()
+                   for e in src.dir_entries(ec.ROOT_BLOCK)):
+                # Numbering shifts when a file is deleted, so a reference can land on the
+                # neighbour of the file it means instead of failing outright. Nothing in
+                # the file says which numbering a bank was written against, so this is
+                # reported rather than guessed at.
+                shifty.add(label)
+            if not got:
+                # A file deleted from the floppy since the bank was saved moved every
+                # later file up a number, so the reference now points past the end. Count
+                # the deleted entries, which are still there by name, and the numbering is
+                # the one the bank was written against.
+                got, _ = eb.resolve(src, f["path"], with_deleted=True)
+                if got and got[0] not in (ec.T_FREE,):
+                    back = " (numbered before a deletion on that disk)"
+                else:
+                    got = None
             if not got:
                 lines.append("    %s  %s: %s" % (who, label, why))
                 left += 1
@@ -221,7 +240,7 @@ def main():
             lines.append("    %s  %-12s %s %s  ->  %s %s%s"
                          % (who, fname, label + ("" if f["label"] else " (its own disk)"),
                             ".".join(str(n) for n in f["path"]), own_label,
-                            ".".join(str(n) for n in newpath), note))
+                            ".".join(str(n) for n in newpath), note + back))
             set_reference(data, t, fib_len, device, own_label, newpath)
             touched = True
             changed += 1
@@ -238,6 +257,13 @@ def main():
     print("%s %d reference%s%s"
           % ("changed" if a.write else "would change", changed, "" if changed == 1 else "s",
              "" if not left else "; %d left alone" % left))
+    if shifty:
+        print("\nFiles have been deleted from these disks since their banks were saved: %s."
+              "\nDeleting one moves every later file up a number, so a reference can land on"
+              "\nthe file next to the one it means. Where that pushed it past the end it has"
+              "\nbeen put right; where it did not, nothing in the file says which numbering"
+              "\nwas meant - so if a bank loads the wrong sound, this is the reason."
+              % ", ".join(sorted(shifty)))
     if not a.write and changed:
         print("run again with --write")
     for fl in floppies.values():
