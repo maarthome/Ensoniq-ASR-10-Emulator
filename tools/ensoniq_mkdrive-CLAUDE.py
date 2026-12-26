@@ -16,7 +16,8 @@ can verify. Format in the ASR-10 itself (COMMAND, SYSTEM-MIDI, FORMAT SCSI DRIVE
 offers COPY OS TO SCSI DRIVE after) if a drive made here will not boot.
 
 Refuses to touch a file that already exists, so an existing drive cannot be wiped by a
-typo; delete or rename it first.
+typo. Pass --replace to make a drive over the top of one, which empties it: unmount it in
+the machine first, or it may be written to while it is being replaced.
 """
 import argparse
 import importlib.util
@@ -67,11 +68,15 @@ def main():
     ap.add_argument("--label", default="DISK000", help="disk label, 7 characters (DISK000)")
     ap.add_argument("--os", help="a floppy image to take the OS file from")
     ap.add_argument("--os-dir", help="a floppy folder: use the first image in it with an OS")
+    ap.add_argument("--replace", action="store_true",
+                    help="make the drive even if the file is there, emptying it. Unmount "
+                         "it in the machine first")
     a = ap.parse_args()
     a.image = os.path.expanduser(a.image)
 
-    if os.path.exists(a.image):
-        sys.exit("%s already exists - delete or rename it first" % a.image)
+    if os.path.exists(a.image) and not a.replace:
+        sys.exit("%s already exists - delete it, rename it, or pass --replace to make a "
+                 "new empty drive over the top of it" % a.image)
     if a.mb < 1 or a.mb > 8192:
         sys.exit("a drive is 1 to 8192 MB (the 24-bit table addresses no more)")
 

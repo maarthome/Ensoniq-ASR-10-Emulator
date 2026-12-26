@@ -115,13 +115,21 @@ def main():
     own_label = drive.label()
     device = a.id + 1                      # 0 is the floppy drive, 1-8 are SCSI 0-7
 
-    floppies = {}                          # label -> its volume, to resolve the old paths
+    # A bank names the disk it wants by label, except when it means its own disk, where
+    # the name to match is the directory it sits in on the drive. Those two differ for a
+    # floppy with no label at all: the copy named its directory after the file instead, so
+    # keying only by label leaves such a disk unreachable. Both keys are kept.
+    floppies = {}
     for n in sorted(os.listdir(a.floppies)):
         if os.path.splitext(n)[1].lower() not in ec.RAW_EXT:
             continue
         fl = ec.Volume(os.path.join(a.floppies, n))
-        if fl.is_ensoniq() and fl.label() not in floppies:
-            floppies[fl.label()] = fl
+        if not fl.is_ensoniq():
+            continue
+        asdir = ec.ens_name(fl.label() or os.path.splitext(n)[0]).strip() or "DISK"
+        for key in (fl.label(), asdir):
+            if key and key not in floppies:
+                floppies[key] = fl
 
     dirs = root_dirs(drive)
     print("drive    : %s, label %s, on SCSI %d (device byte %d)"
@@ -182,20 +190,38 @@ def main():
                 continue
             dpath, dblock = dirs[label]
             fnum = file_number(drive, dblock, fname, fkind)
+            note = ""
             if fnum is None:
-                lines.append("    %s  %s is not in %s on the drive" % (who, fname, label))
-                left += 1
-                continue
+                # An instrument split over two disks is joined into one file when it is
+                # copied, and that file sits in the disk that held part 1. A reference to
+                # part 2 therefore names a disk that no longer has it. Look for the file
+                # elsewhere on the drive and follow it, but only where one disk has it:
+                # several copies of a name is no basis for choosing.
+                found = []
+                for dname, (dp, db) in dirs.items():
+                    hit = file_number(drive, db, fname, fkind)
+                    if hit is not None:
+                        found.append((dname, dp, hit))
+                if len(found) == 1:
+                    dname, dpath, fnum = found[0]
+                    note = " (joined into %s)" % dname
+                else:
+                    lines.append("    %s  %s is not in %s on the drive%s"
+                                 % (who, fname, label,
+                                    ", and is on %d other disks" % len(found)
+                                    if found else ""))
+                    left += 1
+                    continue
             newpath = dpath + [fnum]
             if len(newpath) > (12 if fib_len == 28 else 6):
                 lines.append("    %s  %s is nested too deep for this bank to reach"
                              % (who, fname))
                 left += 1
                 continue
-            lines.append("    %s  %-12s %s %s  ->  %s %s"
+            lines.append("    %s  %-12s %s %s  ->  %s %s%s"
                          % (who, fname, label + ("" if f["label"] else " (its own disk)"),
                             ".".join(str(n) for n in f["path"]), own_label,
-                            ".".join(str(n) for n in newpath)))
+                            ".".join(str(n) for n in newpath), note))
             set_reference(data, t, fib_len, device, own_label, newpath)
             touched = True
             changed += 1
