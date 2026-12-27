@@ -236,6 +236,27 @@ def main():
     ok("each bank points at its own disk's instrument, not both at the first",
        "FIRST INST" in rb.stdout and "SECOND INST" in rb.stdout, rb.stdout[-400:])
 
+    # A label is kept as the machine was given it; a directory name goes through
+    # ens_name, which upper-cases. A lower-case label must still match its directory.
+    print("a disk whose label is lower case")
+    ltmp = tempfile.mkdtemp()
+    lf = os.path.join(ltmp, "f")
+    os.makedirs(lf)
+    lp = os.path.join(lf, "swing_001.img")
+    ec.format_volume(lp, 1600, "swing1")
+    add(lp, "SWING INST", 3, 3)
+    put_bank(lp, "SWING BANK", [(0, "swing1", 0, [1])], 0x01)
+    lhd = os.path.join(ltmp, "L.hd")
+    ec.format_volume(lhd, 102400, "LOWERHD")
+    subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_copy-CLAUDE.py"), lf, lhd,
+                    "--group-rule", "USER=*", "--write"], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_relink-CLAUDE.py"), lhd,
+                        "--floppies", lf, "--id", "0", "--write"],
+                       capture_output=True, text=True)
+    ok("a lower-case label finds its own directory on the drive",
+       "not a directory" not in r.stdout and "changed 1 reference" in r.stdout,
+       r.stdout[-300:])
+
     print("\n%s" % ("all passed" if not fails else "FAILED: " + ", ".join(fails)))
     return 1 if fails else 0
 

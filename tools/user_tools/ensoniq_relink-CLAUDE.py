@@ -256,11 +256,16 @@ def main():
                 left += 1
                 continue
             fkind, fname, _ = got
-            if label not in dirs:
+            # A disk label is stored as the machine was given it, lower case and all,
+            # but a directory name is written through ens_name, which upper-cases. A
+            # floppy labelled swing1 therefore sits in SWING1 on the drive and the raw
+            # label matched nothing - the floppy was found, its own directory was not.
+            dkey = ec.ens_name(label).strip()
+            if dkey not in dirs:
                 lines.append("    %s  %s is not a directory on the drive" % (who, label))
                 left += 1
                 continue
-            dpath, dblock = dirs[label]
+            dpath, dblock = dirs[dkey]
             fnum = file_number(drive, dblock, fname, fkind)
             note = ""
             if fnum is None:
