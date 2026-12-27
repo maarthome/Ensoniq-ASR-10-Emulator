@@ -23,7 +23,7 @@ ec = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ec)
 
 TOOLS = ["ensoniq_copy-CLAUDE.py", "ensoniq_probe-CLAUDE.py", "ensoniq_bank-CLAUDE.py",
-         "ensoniq_mkdrive-CLAUDE.py"]
+         "ensoniq_mkdrive-CLAUDE.py", "ensoniq_ambiguous-CLAUDE.py"]
 fails = []
 
 
@@ -456,6 +456,29 @@ def main():
              "--floppies", gdir, "--id", "0", "--write")
     ok("relinking a grouped drive runs without error", r2.returncode == 0,
        (r2.stdout + r2.stderr)[-200:])
+
+    # The ambiguity report reads the floppies only, so it must answer on a library with
+    # no deletions as well as on one with them - a false alarm there would send the user
+    # chasing sounds that are already right.
+    print("the ambiguity report on a library with nothing deleted")
+    amb = os.path.join(HERE, "ensoniq_ambiguous-CLAUDE.py")
+    cdir = os.path.join(tmp, "clean")
+    os.makedirs(cdir, exist_ok=True)
+    cp = os.path.join(cdir, "CLEAN.img")
+    ec.format_volume(cp, 1600, "CLEAN01")
+    v = ec.Volume(cp, write=True)
+    blk = v.alloc(2)
+    for x in blk:
+        v.wb(x, bytes(512))
+    v.chain(blk[0], blk)
+    v.put_entry(ec.ROOT_BLOCK, 0, ec.make_entry(3, "PIANO", 2, 2, blk[0]))
+    v.flush_fat()
+    v.close()
+    r = run(amb, cdir)
+    ok("a clean library reports nothing ambiguous",
+       r.returncode == 0 and "Nothing ambiguous" in r.stdout, r.stdout[-300:])
+    ok("a clean library says no disk has had a deletion",
+       "No disk has had a file deleted" in r.stdout, r.stdout[-300:])
 
     print("\n%s" % ("all passed" if not fails else "FAILED: " + ", ".join(fails)))
     return 1 if fails else 0

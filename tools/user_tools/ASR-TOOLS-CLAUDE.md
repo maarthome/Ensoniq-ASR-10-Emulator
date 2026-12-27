@@ -45,9 +45,10 @@ library and the drive image sit:
         |  ensoniq_fromdsk      unwrap a SAMdisk container
         |  ensoniq_merge        join several partial reads
         v
-   plain .img  --->  ensoniq_probe    look inside one
-                     ensoniq_catalog  list the whole shelf
-                     ensoniq_midi     pull out the music
+   plain .img  --->  ensoniq_probe      look inside one
+                     ensoniq_catalog    list the whole shelf
+                     ensoniq_midi       pull out the music
+                     ensoniq_ambiguous  which banks are in doubt
         |
         |  ensoniq_mkdrive  format a drive
         |  ensoniq_copy     put the floppies on it
@@ -189,6 +190,43 @@ python3 ensoniq_bank-CLAUDE.py 1990_disk.hd --floppies ../floppies
 
 It is also the module the other tools use to read and write bank references, so a fix here
 reaches `ensoniq_relink` as well.
+
+## ensoniq_ambiguous-CLAUDE.py
+
+Reports the bank references that a deleted file has made ambiguous — the ones behind a
+bank that loads the wrong sound or the wrong sequence.
+
+It reads the floppies only. It writes nothing, needs no drive, and can be run at any
+time, before a build or long after one.
+
+```
+python3 ensoniq_ambiguous-CLAUDE.py /usr/local/lib/lv2/asr10.lv2/floppies
+```
+
+| Option | What it does |
+|---|---|
+| `--all` | Also list every disk checked, not only the ones with something wrong. |
+
+It names the disks whose numbering has shifted, then for each affected reference prints
+both candidates:
+
+```
+AD-003.img  ROADS 2 BANK track 1: CLEAN GUITAR  or  ROADS KEYS 2
+```
+
+The first is what a normal build writes. If that bank plays the wrong sound, the second
+is the one it wants — rebuild the drive with `--before-deletion`.
+
+It also reports references that give the wrong sort of file, references that now point
+past the end of a directory, and references wanting a disk that is not in the folder.
+
+Where no disk has had a file deleted, it says so plainly — then no bank can be ambiguous
+and a wrong sound has some other cause.
+
+**Why this is separate from the relink.** The relink checks for ambiguity only on the
+references it rewrites. Run it on a drive that is already pointing at SCSI, and there is
+nothing left to rewrite, so nothing is reported. This tool works from the floppies, so it
+answers whether or not the drive has been built.
 
 ## ensoniq_midi-CLAUDE.py
 
@@ -409,7 +447,7 @@ disk with a deleted entry, a full root directory.
 | `LOAD ... PRT 1` hangs | Split file not joined. Do not pass `--no-join-parts`. |
 | Build "ran" but nothing changed | `ensoniq_mkdrive` refused an existing file. Use `--replace`. |
 | Root directory full | 39 entries is the hard limit. Use `--group`. |
-| Bank plays the wrong sound | Deleted-file numbering. Check the ambiguity list, then try `--before-deletion`. |
+| Bank plays the wrong sound | Deleted-file numbering. Run `ensoniq_ambiguous`, then rebuild with `--before-deletion`. |
 | Image "cannot be read" by the ASR-10 | It is a SAMdisk container, not a plain image. Run `ensoniq_fromdsk`. |
 | Batch file does nothing | The `.py` files are not beside it, or the `.bat` has Unix line endings. |
 
