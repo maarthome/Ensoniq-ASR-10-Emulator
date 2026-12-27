@@ -1,5 +1,36 @@
 # tools
 
+Split in two, by who runs them.
+
+## user_tools/
+
+Everything meant to be run by hand: reading floppies, converting and repairing images,
+cataloguing a shelf of disks, pulling out MIDI, and building a SCSI drive. The Windows
+`.bat` wrappers and the documents live here too, because each `.bat` expects its `.py`
+beside it.
+
+**`user_tools/ASR-TOOLS-CLAUDE.md` describes every one of them** - what it does, when to
+use it, and each of its options. There is a Word version of the same thing beside it.
+
+This is the folder to copy to the Zynthian or to a Windows PC. Nothing in it needs
+anything from `internal_tools/`.
+
+## internal_tools/
+
+Build-time and development things, not used when working with disks: the generators that
+produce the panel, label, font and icon headers in `src/`, the offscreen renderers
+`panelshot.cpp` and `vfdshot.cpp`, the MinGW SDK patcher, and the test suites.
+
+The tests reach across into `user_tools/` for the tools they exercise, so the two folders
+must stay beside each other for `test_*-CLAUDE.py` to run. Nothing else crosses over.
+
+    python3 internal_tools/test_ensoniq_copy-CLAUDE.py
+    python3 internal_tools/test_ensoniq_bank-CLAUDE.py
+    python3 internal_tools/test_ensoniq_relink-CLAUDE.py
+    python3 internal_tools/test_tools_run-CLAUDE.py
+
+---
+
 Host-side tools for Ensoniq volumes. Both read the published layout (Gary Giebler's
 "Ensoniq Floppy Diskette Formats"): 512-byte blocks, big-endian fields, directories of
 39 entries of 26 bytes at blocks 3-4, and a block allocation table of 3-byte entries
@@ -31,7 +62,7 @@ image sparse rather than writing every block, so it is quick; the app writes the
 image on purpose, so that a full disk is found out at once rather than when the ASR-10
 writes to it.
 
-    python3 tools/ensoniq_mkdrive-CLAUDE.py NEWDRIVE.hd --mb 128 --label ASRHD \
+    python3 tools/user_tools/ensoniq_mkdrive-CLAUDE.py NEWDRIVE.hd --mb 128 --label ASRHD \
             --os ~/.lv2/asr10.lv2/floppies/asr10_os_v353.img
 
 It writes what the machine's format writes: the device block with the label and the ID
@@ -49,8 +80,8 @@ floppy's own disk label (or its file name with `--name file`). Writes nothing wi
 files each of its directories holds and how many of the root's 39 slots are left, and
 what each floppy would add - then says whether it fits.
 
-    python3 tools/ensoniq_copy-CLAUDE.py ~/floppies ~/scsi/NEWDRIVE.hd
-    python3 tools/ensoniq_copy-CLAUDE.py ~/floppies ~/scsi/NEWDRIVE.hd --write
+    python3 tools/user_tools/ensoniq_copy-CLAUDE.py ~/floppies ~/scsi/NEWDRIVE.hd
+    python3 tools/user_tools/ensoniq_copy-CLAUDE.py ~/floppies ~/scsi/NEWDRIVE.hd --write
 
 Each floppy lands once: one the drive already holds is skipped, since copying it again
 spends another of the root's 39 slots on the same disk. `--again` copies it anyway, under
@@ -70,7 +101,7 @@ entry and the later entries go. No data moves - only the chain. `--no-join-parts
 them as parts. This happens during the copy because it changes file numbers, which a bank
 relinked afterwards depends on.
 
-`python3 tools/test_ensoniq_copy-CLAUDE.py` formats volumes, puts files on floppies,
+`python3 tools/internal_tools/test_ensoniq_copy-CLAUDE.py` formats volumes, puts files on floppies,
 copies them across and reads every block back.
 
 Runs anywhere Python 3.8 or newer does, Windows included - it only opens image files, in
@@ -86,8 +117,8 @@ reference that names a floppy now copied onto the drive, the device becomes the 
 label becomes the drive's label, and the path becomes the two numbers that reach the same
 file in its copied directory.
 
-    python3 tools/ensoniq_relink-CLAUDE.py NEWDRIVE.hd --floppies ~/floppies --id 6
-    python3 tools/ensoniq_relink-CLAUDE.py NEWDRIVE.hd --floppies ~/floppies --id 6 --write
+    python3 tools/user_tools/ensoniq_relink-CLAUDE.py NEWDRIVE.hd --floppies ~/floppies --id 6
+    python3 tools/user_tools/ensoniq_relink-CLAUDE.py NEWDRIVE.hd --floppies ~/floppies --id 6 --write
 
 `--id` is the SCSI ID the drive is mounted on, and it matters: a reference records the
 device, so the drive has to stay on the ID it was relinked for. A reference whose file
@@ -101,8 +132,8 @@ disk label, the device and the path of file numbers. A bank holds no instruments
 references, so a bank copied to a drive goes on asking for the floppies it was saved
 against until those references are rewritten. Read-only.
 
-    python3 tools/ensoniq_bank-CLAUDE.py ~/.lv2/asr10.lv2/scsi/NEWDRIVE.hd
-    python3 tools/ensoniq_bank-CLAUDE.py NEWDRIVE.hd --raw
+    python3 tools/user_tools/ensoniq_bank-CLAUDE.py ~/.lv2/asr10.lv2/scsi/NEWDRIVE.hd
+    python3 tools/user_tools/ensoniq_bank-CLAUDE.py NEWDRIVE.hd --raw
 
 ## ensoniq_readfloppy-CLAUDE.py
 
@@ -132,7 +163,7 @@ the disk.
 Prints a volume's structure - blocks 0-2, every directory entry, which early blocks are
 written. Opens the image read-only. For working out what a field is for.
 
-    python3 tools/ensoniq_probe-CLAUDE.py ~/scsi/CDR-03.iso
+    python3 tools/user_tools/ensoniq_probe-CLAUDE.py ~/scsi/CDR-03.iso
 
 ### `ensoniq_merge-CLAUDE.py` - combine several partial reads of one floppy
 

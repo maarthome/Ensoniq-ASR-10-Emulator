@@ -8,7 +8,9 @@ import importlib.util
 import os
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+TESTS = os.path.dirname(os.path.abspath(__file__))
+# The tools themselves live in user_tools, next door to this folder.
+HERE = os.path.join(os.path.dirname(TESTS), "user_tools")
 spec = importlib.util.spec_from_file_location("eb", os.path.join(HERE, "ensoniq_bank-CLAUDE.py"))
 eb = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(eb)
@@ -62,8 +64,8 @@ def a_disk(tmp, label, files):
     cs = iu.spec_from_file_location("ec2", os.path.join(HERE, "ensoniq_copy-CLAUDE.py"))
     ec = iu.module_from_spec(cs)
     cs.loader.exec_module(ec)
-    src = open(os.path.join(HERE, "test_ensoniq_copy-CLAUDE.py")).read().split("if __name__")[0]
-    ns = {"__file__": os.path.join(HERE, "test_ensoniq_copy-CLAUDE.py")}
+    src = open(os.path.join(TESTS, "test_ensoniq_copy-CLAUDE.py")).read().split("if __name__")[0]
+    ns = {"__file__": os.path.join(TESTS, "test_ensoniq_copy-CLAUDE.py")}
     exec(compile(src, "t", "exec"), ns)
     path = os.path.join(tmp, label + ".img")
     ns["format_volume"](path, 1600, label)

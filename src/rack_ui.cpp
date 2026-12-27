@@ -10,7 +10,7 @@
 #include <algorithm>
 
 namespace {
-// colours of the printed legends (see tools/make_panel_art.py)
+// colours of the printed legends (see tools/internal_tools/make_panel_art.py)
 const uint32_t LEGEND_COLOUR[4] = { 0xd2d3d5, 0xd8b25a, 0x3f9bd0, 0xa7a9ad };
 const uint32_t BG = 0x101112;
 

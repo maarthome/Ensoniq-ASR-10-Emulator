@@ -10,7 +10,9 @@ import subprocess
 import sys
 import tempfile
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+TESTS = os.path.dirname(os.path.abspath(__file__))
+# The tools themselves live in user_tools, next door to this folder.
+HERE = os.path.join(os.path.dirname(TESTS), "user_tools")
 
 
 def _load(name, as_name):

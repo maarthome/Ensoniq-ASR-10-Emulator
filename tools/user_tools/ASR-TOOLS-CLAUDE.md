@@ -18,9 +18,13 @@ otherwise. Every file is named `...-CLAUDE.py`, `...-CLAUDE.sh` or `...-CLAUDE.b
 
 | Machine | Path |
 |---|---|
-| GitHub | `maarthome/Ensoniq-ASR-10-Emulator`, branch `My_Changes`, folder `tools/` |
-| Dev Pi 5 | `/home/maart/git/maarthome/Ensoniq-ASR-10-Emulator/tools/` |
+| GitHub | `maarthome/Ensoniq-ASR-10-Emulator`, branch `My_Changes`, folder `tools/user_tools/` |
+| Dev Pi 5 | `/home/maart/git/maarthome/Ensoniq-ASR-10-Emulator/tools/user_tools/` |
 | Zynthian | `/root/my_scripts/ASR_tools/` |
+
+The repo's `tools/` folder is split in two. `user_tools/` holds everything described
+here. `internal_tools/` holds the build-time generators and the test suites, and is not
+needed for any of this — there is no reason to copy it to the Zynthian.
 
 The Zynthian copy is the one that builds the drive, because that is where the floppy
 library and the drive image sit:
@@ -384,10 +388,10 @@ Every tool guards against `SIGPIPE`, so piping into `head` ends quietly instead 
 ## Tests
 
 ```
-python3 test_ensoniq_copy-CLAUDE.py
-python3 test_ensoniq_bank-CLAUDE.py
-python3 test_ensoniq_relink-CLAUDE.py
-python3 test_tools_run-CLAUDE.py
+python3 ../internal_tools/test_ensoniq_copy-CLAUDE.py
+python3 ../internal_tools/test_ensoniq_bank-CLAUDE.py
+python3 ../internal_tools/test_ensoniq_relink-CLAUDE.py
+python3 ../internal_tools/test_tools_run-CLAUDE.py
 ```
 
 Each prints `all passed` or the first failure. They build small synthetic disks rather than

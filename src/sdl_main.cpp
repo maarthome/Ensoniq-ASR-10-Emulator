@@ -2434,7 +2434,7 @@ int main(int argc, char **argv) {
             }
             {   // "Output Expander" where the OEX-6sr has it: at the bottom, after "OEX-6sr" (photo of the box:
                 // left edge, baseline and capitals' height in page units), in a condensed face from
-                // tools/make_panel_art.py, made at the window's real pixel size with an area filter
+                // tools/internal_tools/make_panel_art.py, made at the window's real pixel size with an area filter
                 const float left = 350, base = 600, capu = 46, k = capu / OEX_TITLE_CAP;
                 const float tw = OEX_TITLE_W * k, th = OEX_TITLE_H * k;
                 static SDL_Texture *ttex = nullptr;

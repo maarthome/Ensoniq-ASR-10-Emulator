@@ -173,7 +173,7 @@ The panel is 1870 x 515 units, so at 800 px wide it is 800 x 220 — it fits the
 7-inch 800 x 480 screen with room to spare, and the host can resize it.
 
 **MOD-UI (`modgui/`)** — for the pi-Stomp, and it looks the same, because the
-background *is* the panel: `tools/panelshot` renders the faceplate with that same
+background *is* the panel: `tools/internal_tools/panelshot` renders the faceplate with that same
 renderer, and `lv2/gen_modgui.py` lays the hot spots out on the control geometry the
 renderer reports. The display is drawn on a canvas with the same 15-segment character
 set, the same segment geometry and the same annunciator legends as `src/vfd.cpp`, fed
@@ -182,7 +182,7 @@ by the `disp01..disp22` and `annun1..annun4` output ports.
 To regenerate either after a panel change:
 
 ```
-g++ -O2 -o /tmp/panelshot tools/panelshot.cpp src/rack_offscreen.cpp src/rack_ui.cpp \
+g++ -O2 -o /tmp/panelshot tools/internal_tools/panelshot.cpp src/rack_offscreen.cpp src/rack_ui.cpp \
     src/vfd.cpp src/lcd.cpp src/ui_text.cpp src/panel.cpp -Isrc $(pkg-config --cflags --libs sdl2)
 /tmp/panelshot 1400 /tmp/panel.bmp > lv2/modgui/panel.json
 convert /tmp/panel.bmp -strip lv2/modgui/panel.png

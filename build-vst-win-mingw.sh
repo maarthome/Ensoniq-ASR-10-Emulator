@@ -13,7 +13,7 @@ if [ ! -d "$SDK" ]; then
   git clone --depth 1 --branch v3.8.0_build_66 --recurse-submodules --shallow-submodules \
     https://github.com/steinbergmedia/vst3sdk.git "$SDK"
 fi
-python3 "$HERE/tools/patch_vst3sdk_mingw.py" "$SDK"
+python3 "$HERE/tools/internal_tools/patch_vst3sdk_mingw.py" "$SDK"
 printf '#!/bin/sh\nexit 0\n' > "$WORK/bin/attrib"; chmod +x "$WORK/bin/attrib"
 cat > "$WORK/toolchain.cmake" <<T
 set(CMAKE_SYSTEM_NAME Windows)
