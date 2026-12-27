@@ -283,6 +283,7 @@ python3 ensoniq_copy-CLAUDE.py ../floppies 1990_disk.hd --group --write
 |---|---|
 | `--write` | Actually write. Without it the plan is printed and nothing changes. |
 | `--group` | Put each disk inside a directory for the machine that wrote it — ASR-10, EPS-16 PLUS, EPS. **Usually needed.** |
+| `--group-rule NAME=PATTERN` | Name the directories yourself instead of sorting by machine. Repeat it, most specific first, ending with a catch-all. Implies `--group`. |
 | `--no-join-parts` | Keep the parts of a split file one per disk, instead of joining them into one file. |
 | `--again` | Copy a floppy the drive already holds, under a new name. Without it such a disk is skipped, so each lands once. |
 | `--name label` / `--name file` | Name each directory after the disk's own label (default) or after the image's file name. |
@@ -360,6 +361,21 @@ run day to day.
 | `--id N` | SCSI ID. |
 | `--mb N` | Size when making a new drive. |
 | `--label L` | Disk label. |
+| `--rule NAME=PATTERN` | Passed to the copy as `--group-rule`. Repeat it. |
+
+**Grouping by name.** By default a disk goes in a directory named after the machine that
+wrote it. To decide the directories yourself, match on the image's file name or its disk
+label:
+
+```
+./asr10-build-drive-CLAUDE.sh --new --id 6 --mb 500 \
+    --rule ASR10=AD* --rule 'EPS16+=ED*' --rule 'USER=*'
+```
+
+That gives a root of three directories — `ASR10`, `EPS16+` and `USER` — with every AD
+disk in the first, every ED disk in the second and everything else in the third. Rules
+are tried in order and the first match wins, so the catch-all goes last. Matching ignores
+case. Quote any pattern containing `*` so the shell does not expand it first.
 
 It prints a progress bar while copying and a count of references changed at the end.
 `--relink-only` is the quick one: it does not touch the files, so it is safe to run again

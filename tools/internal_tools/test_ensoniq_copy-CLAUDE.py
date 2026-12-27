@@ -353,6 +353,43 @@ def main():
        "claimed but unreachable: %s" % sorted(claimed - reach))
     sv.close()
 
+    # Grouping by name: the rules decide the directory, the machine only where no rule
+    # matches. The order matters - the catch-all must not swallow an earlier rule.
+    print("grouping by name rules")
+    import subprocess as sp
+    rtmp = tempfile.mkdtemp()
+    rf = os.path.join(rtmp, "f")
+    os.makedirs(rf)
+    for fn, lab in [("AD-001.img", "AD-001"), ("ED-002.img", "ED-002"),
+                    ("mine_001.img", "MINE01")]:
+        fp = os.path.join(rf, fn)
+        ec.format_volume(fp, 1600, lab)
+        v = ec.Volume(fp, write=True)
+        blk = v.alloc(2)
+        for x in blk:
+            v.wb(x, bytes(512))
+        v.chain(blk[0], blk)
+        v.put_entry(ec.ROOT_BLOCK, 0, ec.make_entry(3, "SOUND", 2, 2, blk[0]))
+        v.flush_fat()
+        v.close()
+    rhd = os.path.join(rtmp, "R.hd")
+    ec.format_volume(rhd, 102400, "RULEHD")
+    sp.run([sys.executable, "-I", os.path.join(HERE, "ensoniq_copy-CLAUDE.py"), rf, rhd,
+            "--group-rule", "ASR10=AD*", "--group-rule", "EPS16+=ED*",
+            "--group-rule", "USER=*", "--write"], capture_output=True, text=True)
+    rv = ec.Volume(rhd)
+    top = dict((ec.shown(bytes(e[2:14])).strip(), ec.be(e[18:22]))
+               for e in rv.dir_entries(ec.ROOT_BLOCK) if e[1] == ec.T_DIR)
+    ok("the root holds exactly the three named groups",
+       sorted(top) == ["ASR10", "EPS16+", "USER"], sorted(top))
+    inside = {}
+    for g, blk in top.items():
+        inside[g] = sorted(ec.shown(bytes(e[2:14])).strip()
+                           for e in rv.dir_entries(blk) if e[1] == ec.T_DIR)
+    ok("AD-001 went to ASR10", inside.get("ASR10") == ["AD-001"], inside.get("ASR10"))
+    ok("ED-002 went to EPS16+", inside.get("EPS16+") == ["ED-002"], inside.get("EPS16+"))
+    ok("the rest went to USER", inside.get("USER") == ["MINE01"], inside.get("USER"))
+
     print("\n%s" % ("all passed" if not fails else "FAILED: " + ", ".join(fails)))
     return 1 if fails else 0
 

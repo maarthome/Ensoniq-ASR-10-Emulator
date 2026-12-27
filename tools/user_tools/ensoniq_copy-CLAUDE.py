@@ -28,6 +28,7 @@ Reads raw floppy images (.img, .ede, .eda). An .hfe holds flux rather than secto
 not decoded here; convert one first.
 """
 import argparse
+import fnmatch
 import os
 import sys
 
@@ -389,6 +390,35 @@ def machine_of(fl, files):
     return "ASR-10" if fl.total > 2400 else "EPS-16 PLUS"
 
 
+def parse_rules(given):
+    """--group-rule NAME=PATTERN into [(name, pattern)], in the order given."""
+    out = []
+    for r in given or []:
+        if "=" not in r:
+            raise SystemExit("a group rule looks like NAME=PATTERN, not %r" % r)
+        name, pattern = r.split("=", 1)
+        name = ens_name(name.strip()).strip()
+        if not name:
+            raise SystemExit("a group rule needs a directory name: %r" % r)
+        out.append((name, pattern.strip().upper()))
+    return out
+
+
+def group_of(base, label, rules):
+    """The directory a disk belongs in, by the first rule its file name or label matches.
+
+    Matching is case-insensitive and uses shell globs, so AD* catches AD-003 and ad-003
+    alike. A rule of * is a catch-all and should come last. Where nothing matches, None
+    is returned and the caller falls back to the machine that wrote the disk.
+    """
+    stem = os.path.splitext(os.path.basename(base))[0].upper()
+    lab = (label or "").upper()
+    for name, pattern in rules:
+        if fnmatch.fnmatchcase(stem, pattern) or (lab and fnmatch.fnmatchcase(lab, pattern)):
+            return name
+    return None
+
+
 def make_group(hd, name):
     """An empty directory in the root, to hold disks. Returns its first block."""
     blocks = hd.alloc(2)
@@ -549,10 +579,19 @@ def main():
                          "holds only 39 entries, so without this a drive takes 38 disks "
                          "at most; with it, each group takes 39 and the root holds the "
                          "groups")
+    ap.add_argument("--group-rule", action="append", metavar="NAME=PATTERN",
+                    help="put the disks whose file name or label matches PATTERN into a "
+                         "directory called NAME, instead of sorting by machine. Repeat it, "
+                         "most specific first; a last rule of NAME=* catches the rest. "
+                         "Implies --group. Example: --group-rule ASR10=AD* --group-rule "
+                         "EPS16+=ED* --group-rule USER=*")
     ap.add_argument("--name", choices=("label", "file"), default="label",
                     help="name each directory after the floppy's own disk label (default) "
                          "or after the image's file name")
     a = ap.parse_args()
+    rules = parse_rules(a.group_rule)
+    if rules:
+        a.group = True
     a.floppydir = os.path.expanduser(a.floppydir)   # the shell does this on Linux, not on Windows
     a.hd = os.path.expanduser(a.hd)
 
@@ -618,9 +657,10 @@ def main():
         fl = Volume(p)
         base = os.path.basename(p)
         if a.group and groups is None:
-            groups = dict((shown(bytes(e[2:14])), be(e[18:22]))
+            known = [m[0] for m in BY_MACHINE] + [r[0] for r in rules]
+            groups = dict((shown(bytes(e[2:14])).strip(), be(e[18:22]))
                           for e in hd.dir_entries(ROOT_BLOCK) if e[1] == T_DIR
-                          and shown(bytes(e[2:14])) in [m[0] for m in BY_MACHINE])
+                          and shown(bytes(e[2:14])).strip() in known)
         if not fl.is_ensoniq():
             print("  %s\n    not an Ensoniq floppy, skipped" % base)
             fl.close()
@@ -648,7 +688,8 @@ def main():
             print("    the drive already holds %s, so this one goes in as %s" % (want, name))
         parent = ROOT_BLOCK
         if a.group:
-            kind = machine_of(fl, floppy_files(fl))
+            kind = (group_of(p, fl.label(), rules) if rules else None) \
+                or machine_of(fl, floppy_files(fl))
             if kind not in groups:
                 print("    new group %s" % kind)
                 groups[kind] = make_group(hd, kind) if a.write else ROOT_BLOCK
