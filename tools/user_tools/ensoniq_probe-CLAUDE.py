@@ -93,9 +93,7 @@ def main():
             nz = sum(1 for c in blk if c)
             print("block %3d: %3d/%d bytes set   %s" % (b, nz, BLK, txt(blk[:32])))
 
-    print("\nRun this on a volume with files on it (one of the CD-ROMs) and on the new\n"
-          "drive, and the difference shows which bytes an entry uses for its start block\n"
-          "and length, and where the table is.")
+
 
 
 if __name__ == "__main__":
