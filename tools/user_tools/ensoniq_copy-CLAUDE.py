@@ -653,6 +653,9 @@ def main():
     total = 0
     skipped_here = 0
     to_copy = 0
+    landed = 0
+    dropped = []
+    planned = {}
     for p in imgs:
         fl = Volume(p)
         base = os.path.basename(p)
@@ -695,12 +698,31 @@ def main():
                 groups[kind] = make_group(hd, kind) if a.write else ROOT_BLOCK
             else:
                 print("    into %s" % kind)
+            # A directory holds 39 entries and no more. Rather than lose every disk past
+            # the 39th - which is what happened before, one line of warning each, buried
+            # in a long run - the group continues into USER2, USER3 and so on.
+            base_kind, k = kind, 1
+            while True:
+                full = (planned.get(kind, 0) >= 39 if not a.write
+                        else hd.free_slot(groups[kind]) is None)
+                if not full:
+                    break
+                k += 1
+                suffix = str(k)
+                kind = (base_kind[:12 - len(suffix)] + suffix)
+                if kind not in groups:
+                    print("    %s is full at 39 entries, continuing in %s"
+                          % (base_kind, kind))
+                    groups[kind] = make_group(hd, kind) if a.write else ROOT_BLOCK
+            planned[kind] = planned.get(kind, 0) + 1
             parent = groups[kind]
         try:
             total += copy_floppy(fl, hd, name, a.write, print, parent)
+            landed += 1
         except IOError as e:
             hd.discard_fat()                       # leave the drive as it was
             print("    ! %s - nothing of this floppy was kept" % e)
+            dropped.append("%s (%s)" % (base, e))
         fl.close()
 
     for n in skipped:
@@ -713,10 +735,17 @@ def main():
                   % ("joined" if a.write else "would join", gathered,
                      "" if gathered == 1 else "s"))
 
+    # The count has to be of disks that were kept. It used to report every disk tried,
+    # so a run that lost thirteen of them to a full directory still ended by saying all
+    # 74 were written, and the warnings scrolled past above it.
     print("\n%s %d blocks across %d floppies%s"
-          % ("wrote" if a.write else "would use", total, to_copy,
+          % ("wrote" if a.write else "would use", total, landed if a.write else to_copy,
              "" if not skipped_here else
              "; %d already on the drive and skipped" % skipped_here))
+    if dropped:
+        print("\n!! %d floppy(s) were NOT copied:" % len(dropped))
+        for d in dropped:
+            print("     %s" % d)
     if a.write:
         hd.set_free_count()                     # block 2 records it; keep it true
         print("%d blocks free on the drive, %d directory slots left."

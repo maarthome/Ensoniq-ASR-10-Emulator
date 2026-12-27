@@ -390,6 +390,40 @@ def main():
     ok("ED-002 went to EPS16+", inside.get("EPS16+") == ["ED-002"], inside.get("EPS16+"))
     ok("the rest went to USER", inside.get("USER") == ["MINE01"], inside.get("USER"))
 
+    # A directory holds 39 entries. More disks than that in one group used to be lost
+    # one by one, while the summary still claimed every disk had been written.
+    print("more disks in a group than a directory can hold")
+    ftmp = tempfile.mkdtemp()
+    ff = os.path.join(ftmp, "f")
+    os.makedirs(ff)
+    for i in range(45):
+        fp = os.path.join(ff, "d%02d.img" % i)
+        ec.format_volume(fp, 1600, "DSK%03d" % i)
+        vv = ec.Volume(fp, write=True)
+        bb = vv.alloc(2)
+        for x in bb:
+            vv.wb(x, bytes(512))
+        vv.chain(bb[0], bb)
+        vv.put_entry(ec.ROOT_BLOCK, 0, ec.make_entry(3, "INST%02d" % i, 2, 2, bb[0]))
+        vv.flush_fat()
+        vv.close()
+    fhd = os.path.join(ftmp, "F.hd")
+    ec.format_volume(fhd, 204800, "FULLHD")
+    r = subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_copy-CLAUDE.py"), ff, fhd,
+                        "--group-rule", "USER=*", "--write"], capture_output=True, text=True)
+    ok("a full group is reported, not passed over in silence",
+       "full at 39 entries" in r.stdout, r.stdout[-300:])
+    ok("no floppy was dropped", "NOT copied" not in r.stdout, r.stdout[-300:])
+    fv = ec.Volume(fhd)
+    held = {}
+    for e in fv.dir_entries(ec.ROOT_BLOCK):
+        if e[1] != ec.T_DIR:
+            continue
+        held[ec.shown(bytes(e[2:14])).strip()] = sum(
+            1 for x in fv.dir_entries(ec.be(e[18:22])) if x[1] == ec.T_DIR)
+    ok("the group continued into a second directory", "USER2" in held, sorted(held))
+    ok("all 45 disks are on the drive", sum(held.values()) == 45, held)
+
     print("\n%s" % ("all passed" if not fails else "FAILED: " + ", ".join(fails)))
     return 1 if fails else 0
 
