@@ -122,7 +122,16 @@ if [ "$NEW" = yes ] && [ "$RELINK_ONLY" = no ]; then
   fi
 fi
 
-[ -f "$DRIVE" ] || die "no drive at $DRIVE - run again with --new to make one"
+# On a dry run with --new the format was skipped, so the drive is legitimately absent:
+# say what would happen rather than failing. Without --new an absent drive is a real stop.
+if [ ! -f "$DRIVE" ]; then
+  if [ "$DRY" = yes ] && [ "$NEW" = yes ]; then
+    note "The drive does not exist yet. A real run would make it first, then copy"
+    note "the floppies in and point the banks at it. Nothing further to show."
+    exit 0
+  fi
+  die "no drive at $DRIVE - run again with --new to make one"
+fi
 
 if [ "$RELINK_ONLY" = no ]; then
   STEP=$((STEP+1))
