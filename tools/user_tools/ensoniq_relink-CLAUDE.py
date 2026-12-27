@@ -126,6 +126,7 @@ def main():
     # floppy with no label at all: the copy named its directory after the file instead, so
     # keying only by label leaves such a disk unreachable. Both keys are kept.
     floppies = {}
+    taken = set()
     for n in sorted(os.listdir(a.floppies)):
         if os.path.splitext(n)[1].lower() not in ec.RAW_EXT:
             continue
@@ -133,7 +134,19 @@ def main():
         if not fl.is_ensoniq():
             continue
         asdir = ec.ens_name(fl.label() or os.path.splitext(n)[0]).strip() or "DISK"
-        for key in (fl.label(), asdir):
+        # Two floppies can carry the same label, and with --again the copy gives the
+        # second one a suffixed directory - SAME01, then SAME011. A bank on that second
+        # disk names its own disk with a blank label, so the only name there is to go on
+        # is the directory it sits in, which is the suffixed one. Walking the folder in
+        # the same order the copy did, with the same rule, gives each floppy the name it
+        # actually has on the drive; without it the second disk cannot be reached at all.
+        onhd, k = asdir, 1
+        while onhd in taken:
+            suffix = str(k)
+            onhd = (asdir[:12 - len(suffix)] + suffix)
+            k += 1
+        taken.add(onhd)
+        for key in (fl.label(), asdir, onhd):
             if key and key not in floppies:
                 floppies[key] = fl
 

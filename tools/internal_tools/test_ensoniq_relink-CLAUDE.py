@@ -207,6 +207,35 @@ def main():
     ok("ID 3 is the machine's own and is refused", r.returncode != 0,
        (r.stdout + r.stderr).strip()[-80:])
 
+    # Two floppies with the same label: with --again the second gets a suffixed directory,
+    # and a bank on it names its own disk with a blank label. The relink has to follow the
+    # copy's naming or that disk is unreachable and its bank is left on floppy.
+    print("two disks sharing a label, copied with --again")
+    atmp = tempfile.mkdtemp()
+    af = os.path.join(atmp, "f")
+    os.makedirs(af)
+    for fn, inst in [("Aaa_first.img", "FIRST INST"), ("zzz_second.img", "SECOND INST")]:
+        fp = os.path.join(af, fn)
+        ec.format_volume(fp, 1600, "SAME01")
+        add(fp, inst, 3, 3)
+        put_bank(fp, "ITS BANK", [(0, "", 0, [1])], 0x01)
+    ahd = os.path.join(atmp, "A.hd")
+    ec.format_volume(ahd, 102400, "AGAINHD")
+    subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_copy-CLAUDE.py"), af, ahd,
+                    "--group-rule", "USER=*", "--again", "--write"],
+                   capture_output=True, text=True)
+    r = subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_relink-CLAUDE.py"), ahd,
+                        "--floppies", af, "--id", "0", "--write"],
+                       capture_output=True, text=True)
+    ok("the renamed disk's own bank is not left on floppy",
+       "not in the folder" not in r.stdout, r.stdout[-400:])
+    ok("both banks were pointed at the drive",
+       "changed 2 reference" in r.stdout, r.stdout[-400:])
+    rb = subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_bank-CLAUDE.py"), ahd],
+                        capture_output=True, text=True)
+    ok("each bank points at its own disk's instrument, not both at the first",
+       "FIRST INST" in rb.stdout and "SECOND INST" in rb.stdout, rb.stdout[-400:])
+
     print("\n%s" % ("all passed" if not fails else "FAILED: " + ", ".join(fails)))
     return 1 if fails else 0
 
