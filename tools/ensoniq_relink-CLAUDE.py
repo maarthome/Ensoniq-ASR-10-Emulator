@@ -100,6 +100,12 @@ def main():
     ap.add_argument("image", help="the drive image")
     ap.add_argument("--floppies", required=True,
                     help="the folder of floppy images the banks were saved against")
+    ap.add_argument("--before-deletion", action="store_true",
+                    help="on a disk that has had a file deleted, read the file numbers as "
+                         "they were before the deletion. A bank saved before a file was "
+                         "deleted asks for the old numbers; one saved after asks for the "
+                         "new. Nothing in the file says which, so if a bank loads the "
+                         "wrong sound, relink again with this and try it")
     ap.add_argument("--id", type=int, required=True,
                     help="the SCSI ID the drive is mounted on (0-7)")
     ap.add_argument("--write", action="store_true", help="write the changes")
@@ -139,6 +145,9 @@ def main():
 
     banks, changed, left = [], 0, 0
     shifty = set()
+    wrong = 0
+    odd = []
+    maybe = []
     eb.walk(drive, ec.ROOT_BLOCK, [], banks)
     for b in banks:
         blocks = drive.follow(b["first"], b["length"])
@@ -179,8 +188,35 @@ def main():
                              % (who, label or "(no label, and not in a directory)"))
                 left += 1
                 continue
-            got, why = eb.resolve(src, f["path"])
-            back = ""
+            # What this slot should be: the eight tracks hold instruments, the ninth a
+            # song or a sequence. A reference that resolves to the wrong sort of file is
+            # the sign of a numbering shifted by a deletion - the bank then loads the file
+            # next to the one it means, which is heard as the wrong sound or the wrong
+            # sequence rather than as an error.
+            fits = ((lambda k: k == 3) if t < 8 else
+                    (lambda k: k in (5, 6, 25, 26, 28, 29)))
+
+            got, why = eb.resolve(src, f["path"], with_deleted=a.before_deletion)
+            back = " (numbered before a deletion)" if a.before_deletion and got else ""
+            if got and label in shifty:
+                # Both numberings give a file of the right sort on a disk that has had
+                # something deleted, so nothing in the file can say which the bank meant.
+                # Rather than choose silently, both are listed for the user to judge.
+                alt, _ = eb.resolve(src, f["path"], with_deleted=True)
+                if alt and alt[1].strip() != got[1].strip() and fits(alt[0]):
+                    maybe.append("%s %s: %s  or  %s"
+                                 % (b["name"].strip(), who.strip(),
+                                    got[1].strip(), alt[1].strip()))
+            if got and not fits(got[0]):
+                alt, _ = eb.resolve(src, f["path"], with_deleted=True)
+                if alt and fits(alt[0]):
+                    got = alt
+                    back = " (numbered before a deletion on that disk)"
+                else:
+                    odd.append("%s %s: %s is %s, not %s"
+                               % (b["name"].strip(), who.strip(), got[1].strip(),
+                                  ec.type_name(got[0]),
+                                  "an instrument" if t < 8 else "a song"))
             if any(e[1] == ec.T_FREE and ec.shown(bytes(e[2:14])).strip()
                    for e in src.dir_entries(ec.ROOT_BLOCK)):
                 # Numbering shifts when a file is deleted, so a reference can land on the
@@ -232,6 +268,17 @@ def main():
                     left += 1
                     continue
             newpath = dpath + [fnum]
+            # Walk the path that is about to be written, the same way the machine will,
+            # and see what it lands on. Building a path and trusting it is how a bank ends
+            # up loading the file next to the one it means; this refuses to write a
+            # reference that does not come back to the file it was resolved from.
+            check, _ = eb.resolve(drive, newpath)
+            if not check or check[1].strip() != fname.strip():
+                lines.append("    %s  %s would come back as %s - left alone"
+                             % (who, fname, check[1].strip() if check else "nothing"))
+                left += 1
+                wrong += 1
+                continue
             if len(newpath) > (12 if fib_len == 28 else 6):
                 lines.append("    %s  %s is nested too deep for this bank to reach"
                              % (who, fname))
@@ -257,6 +304,28 @@ def main():
     print("%s %d reference%s%s"
           % ("changed" if a.write else "would change", changed, "" if changed == 1 else "s",
              "" if not left else "; %d left alone" % left))
+    if maybe:
+        print("\n%d reference(s) on disks that have had a file deleted could mean either"
+              "\nof two files, both of the right sort. The first of each pair is what was"
+              "\nwritten. If a bank plays the wrong sound, the second is the one it wants:"
+              % len(maybe))
+        for m in maybe[:15]:
+            print("    %s" % m)
+        if len(maybe) > 15:
+            print("    ... and %d more" % (len(maybe) - 15))
+    if odd:
+        print("\n%d reference(s) point at a file of the wrong sort for the slot they are"
+              "\nin - a track that is not an instrument, or a song slot that is not a song."
+              "\nThat is what a numbering shifted by a deleted file looks like, and it is"
+              "\nheard as the wrong sound rather than as an error:" % len(odd))
+        for o in odd[:12]:
+            print("    %s" % o)
+        if len(odd) > 12:
+            print("    ... and %d more" % (len(odd) - 12))
+    if wrong:
+        print("\n%d reference(s) were not written because the path built for them came "
+              "back\nto a different file. That is a fault in this tool, not in your disks: "
+              "please\nsay so, with the lines above." % wrong)
     if shifty:
         print("\nFiles have been deleted from these disks since their banks were saved: %s."
               "\nDeleting one moves every later file up a number, so a reference can land on"
