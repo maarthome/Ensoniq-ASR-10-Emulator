@@ -257,6 +257,40 @@ def main():
        "not a directory" not in r.stdout and "changed 1 reference" in r.stdout,
        r.stdout[-300:])
 
+    # Two disks can carry one label. A bank saved against the second asks for a file the
+    # first has never had; the reference must follow to the disk that actually has it,
+    # and only when the file there is of the right sort.
+    print("a reference that means the other disk of the same name")
+    dtmp = tempfile.mkdtemp()
+    df = os.path.join(dtmp, "f")
+    os.makedirs(df)
+    dsmall = os.path.join(df, "Disk_000.img")
+    ec.format_volume(dsmall, 1600, "DISK000")
+    for i in range(3):
+        add(dsmall, "SMALL %d" % i, 3, 2)
+    dbig = os.path.join(df, "pathfinder_001.img")
+    ec.format_volume(dbig, 1600, "DISK000")
+    for i in range(7):
+        add(dbig, "BIG %d" % i, 3, 2)
+    dhost = os.path.join(df, "host_001.img")
+    ec.format_volume(dhost, 1600, "HOST001")
+    put_bank(dhost, "HOST BANK", [(0, "DISK000", 0, [6])], 0x01)
+    dhd = os.path.join(dtmp, "D.hd")
+    ec.format_volume(dhd, 204800, "DUPHD")
+    subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_copy-CLAUDE.py"), df, dhd,
+                    "--group-rule", "USER=*", "--again", "--write"],
+                   capture_output=True, text=True)
+    r = subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_relink-CLAUDE.py"), dhd,
+                        "--floppies", df, "--id", "0", "--write"],
+                       capture_output=True, text=True)
+    ok("the reference followed to the other disk of that name",
+       "other disk of that name" in r.stdout and "changed 1 reference" in r.stdout,
+       r.stdout[-400:])
+    rb = subprocess.run([sys.executable, os.path.join(HERE, "ensoniq_bank-CLAUDE.py"), dhd],
+                        capture_output=True, text=True)
+    ok("and landed on the file that disk actually holds",
+       "BIG 5" in rb.stdout, rb.stdout[-300:])
+
     print("\n%s" % ("all passed" if not fails else "FAILED: " + ", ".join(fails)))
     return 1 if fails else 0
 

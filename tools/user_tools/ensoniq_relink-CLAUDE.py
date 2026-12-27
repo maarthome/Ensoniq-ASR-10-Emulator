@@ -126,6 +126,7 @@ def main():
     # floppy with no label at all: the copy named its directory after the file instead, so
     # keying only by label leaves such a disk unreachable. Both keys are kept.
     floppies = {}
+    also = {}
     taken = set()
     for n in sorted(os.listdir(a.floppies)):
         if os.path.splitext(n)[1].lower() not in ec.RAW_EXT:
@@ -149,6 +150,11 @@ def main():
         for key in (fl.label(), asdir, onhd):
             if key and key not in floppies:
                 floppies[key] = fl
+            if key:
+                # Two floppies can carry one label. The first answers to it, but a bank
+                # saved against the other asks for a file the first has never had, and
+                # the reference fails. Keep the rest so they can be tried.
+                also.setdefault(key, []).append((fl, onhd))
 
     dirs = root_dirs(drive)
     print("drive    : %s, label %s, on SCSI %d (device byte %d)"
@@ -251,6 +257,18 @@ def main():
                     back = " (numbered before a deletion on that disk)"
                 else:
                     got = None
+            if not got:
+                # Before giving up: another floppy may answer to this same name, and the
+                # bank may have been saved against that one. Take it only where it gives
+                # a file of the right sort, so a wrong guess cannot pass silently.
+                for other, othername in also.get(label, []):
+                    if other is src:
+                        continue
+                    alt, _ = eb.resolve(other, f["path"])
+                    if alt and fits(alt[0]):
+                        got, src, label = alt, other, othername
+                        back = " (on %s, the other disk of that name)" % othername
+                        break
             if not got:
                 lines.append("    %s  %s: %s" % (who, label, why))
                 left += 1
