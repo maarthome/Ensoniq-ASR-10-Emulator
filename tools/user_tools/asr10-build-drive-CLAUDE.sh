@@ -13,6 +13,10 @@
 #                         with a catch-all:
 #                           --rule ASR10=AD* --rule EPS16+=ED* --rule USER=*
 #
+#   --again               copy a disk whose name another disk already took, under a
+#                         modified name, instead of skipping it. Two different floppies
+#                         can carry the same label; without this the second never lands.
+#
 # The relink must come after the copy, every time. Copying writes banks exactly as they
 # were on the floppies, each still asking for a floppy; the relink is what points them at
 # the drive. Run a copy after a relink and the disks it adds are back to asking.
@@ -29,6 +33,7 @@ RELINK_ONLY=no
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 RULES=()
+AGAIN=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --floppies) FLOPPIES=$2; shift 2 ;;
@@ -40,6 +45,7 @@ while [ $# -gt 0 ]; do
     --dry)      DRY=yes;     shift ;;
     --relink-only) RELINK_ONLY=yes; shift ;;
     --rule)     RULES+=(--group-rule "$2"); shift 2 ;;
+    --again)    AGAIN=(--again); shift ;;
     -h|--help) awk 'NR>1 && /^#/{sub(/^# ?/,""); print; next} NR>1{exit}' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (try --help)"; exit 2 ;;
   esac
@@ -140,9 +146,9 @@ if [ "$RELINK_ONLY" = no ]; then
   note "39 entries are not the limit. Instruments split over two disks are joined."
   echo
   if [ "$DRY" = yes ]; then
-    python3 "$HERE/ensoniq_copy-CLAUDE.py" "$FLOPPIES" "$DRIVE" --group "${RULES[@]}" | tail -25
+    python3 "$HERE/ensoniq_copy-CLAUDE.py" "$FLOPPIES" "$DRIVE" --group "${RULES[@]}" "${AGAIN[@]}" | tail -25
   else
-    python3 "$HERE/ensoniq_copy-CLAUDE.py" "$FLOPPIES" "$DRIVE" --group "${RULES[@]}" --write | bar "$COUNT"
+    python3 "$HERE/ensoniq_copy-CLAUDE.py" "$FLOPPIES" "$DRIVE" --group "${RULES[@]}" "${AGAIN[@]}" --write | bar "$COUNT"
     tail -4 "$LOG" | sed 's/^/   /'
   fi
 fi
