@@ -148,6 +148,7 @@ def main():
     wrong = 0
     odd = []
     maybe = []
+    deleted_on = {}
     eb.walk(drive, ec.ROOT_BLOCK, [], banks)
     for b in banks:
         blocks = drive.follow(b["first"], b["length"])
@@ -196,9 +197,19 @@ def main():
             fits = ((lambda k: k == 3) if t < 8 else
                     (lambda k: k in (5, 6, 25, 26, 28, 29)))
 
+            # Whether this disk has had a file deleted has to be known before the first
+            # reference to it is looked at, not after - it decides how the numbering is
+            # read. Worked out once per disk and remembered.
+            if label not in deleted_on:
+                deleted_on[label] = any(
+                    e[1] == ec.T_FREE and ec.shown(bytes(e[2:14])).strip()
+                    for e in src.dir_entries(ec.ROOT_BLOCK))
+                if deleted_on[label]:
+                    shifty.add(label)
+
             got, why = eb.resolve(src, f["path"], with_deleted=a.before_deletion)
             back = " (numbered before a deletion)" if a.before_deletion and got else ""
-            if got and label in shifty:
+            if got and deleted_on.get(label):
                 # Both numberings give a file of the right sort on a disk that has had
                 # something deleted, so nothing in the file can say which the bank meant.
                 # Rather than choose silently, both are listed for the user to judge.
@@ -217,13 +228,6 @@ def main():
                                % (b["name"].strip(), who.strip(), got[1].strip(),
                                   ec.type_name(got[0]),
                                   "an instrument" if t < 8 else "a song"))
-            if any(e[1] == ec.T_FREE and ec.shown(bytes(e[2:14])).strip()
-                   for e in src.dir_entries(ec.ROOT_BLOCK)):
-                # Numbering shifts when a file is deleted, so a reference can land on the
-                # neighbour of the file it means instead of failing outright. Nothing in
-                # the file says which numbering a bank was written against, so this is
-                # reported rather than guessed at.
-                shifty.add(label)
             if not got:
                 # A file deleted from the floppy since the bank was saved moved every
                 # later file up a number, so the reference now points past the end. Count

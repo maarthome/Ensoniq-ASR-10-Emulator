@@ -46,8 +46,11 @@ die()  { printf '\n!! %s\n' "$*" >&2; exit 1; }
 bar() {
   local total=$1 n=0 width=40 line filled
   while IFS= read -r line; do
+    # Exactly two spaces then a name: the copy indents a floppy that way and indents
+    # everything else further, so a looser match counted lines from the duplicates list
+    # too and the bar ran past the total.
     case "$line" in
-      "  "*.img|"  "*.IMG|"  "*.eda|"  "*.EDA)
+      "  "[!\ ]*.img|"  "[!\ ]*.IMG|"  "[!\ ]*.eda|"  "[!\ ]*.EDA)
         n=$((n+1))
         filled=$(( n * width / (total>0?total:1) ))
         if [ -t 1 ]; then
