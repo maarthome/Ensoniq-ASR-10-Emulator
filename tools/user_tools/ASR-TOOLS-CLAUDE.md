@@ -288,6 +288,11 @@ python3 ensoniq_copy-CLAUDE.py ../floppies 1990_disk.hd --group --write
 | `--again` | Copy a floppy the drive already holds, under a new name. Without it such a disk is skipped, so each lands once. |
 | `--name label` / `--name file` | Name each directory after the disk's own label (default) or after the image's file name. |
 
+**A directory holds 39 entries, groups included.** When a group fills, the copy continues
+into a second directory of the same name with a digit on the end — `USER`, then `USER2`.
+A library with fifty of your own disks will produce one. To choose the split yourself
+instead, give narrower rules, for example `--rule 'USER=[a-o]*' --rule 'USER2=*'`.
+
 **Why `--group` matters.** An Ensoniq root directory holds exactly 39 entries and no more.
 Flat, a drive takes 38 disks. With `--group` the root holds only the three machine names
 and each of those holds 39, which is what lets a 52-disk library fit.
@@ -315,6 +320,12 @@ python3 ensoniq_relink-CLAUDE.py 1990_disk.hd --floppies ../floppies --id 6 --wr
 **The SCSI ID.** A bank stores which device to load from. Written as 0 when the drive is
 on 6, the machine looks at ID 0 — where the CD-ROM is — and shows `INSERT 1990000 - ENTER`.
 Check the ID in the machine's SCSI panel and pass that number.
+
+**Two disks with the same label.** A bank names the disk it wants by label, and labels
+are not unique — `DISK000` is whatever the machine last suggested. Where a reference
+asks for a file the first disk of that name does not have, the other disks of that name
+are tried, and one is taken only if the file there is of the right sort for the slot.
+The line printed says when this happened.
 
 **The deleted-file problem.** An Ensoniq bank does not name the files it wants. It stores
 their *positions* in the directory listing. Delete a file from a floppy and every later
@@ -465,6 +476,10 @@ disk with a deleted entry, a full root directory.
 | Root directory full | 39 entries is the hard limit. Use `--group`. |
 | Bank plays the wrong sound | Deleted-file numbering. Run `ensoniq_ambiguous`, then rebuild with `--before-deletion`. |
 | Image "cannot be read" by the ASR-10 | It is a SAMdisk container, not a plain image. Run `ensoniq_fromdsk`. |
+| Disks missing from the drive after a build | A group hit 39 entries. The copy now continues into `USER2`; check the end of its output for anything it could not place. |
+| `wants file N of M` | The reference points past the end of that disk's directory: either two disks share the label and it means the other one, or files were deleted and their entries cleared. |
+| A disk is on the drive but its banks still ask for floppies | Its label is in lower case and the directory is upper case, or the disk was renamed by `--again`. Both are handled now; an older relink is not. |
+| `curl` fetches an old version of a tool | GitHub's raw service caches per edge location for a few minutes. Fetch by commit hash instead of branch name, or `git pull` a clone. |
 | Batch file does nothing | The `.py` files are not beside it, or the `.bat` has Unix line endings. |
 
 # What cannot be fixed
