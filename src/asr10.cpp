@@ -1,5 +1,4 @@
 #include "state_io.h"
-extern "C" { unsigned int m68k_state_size(void); void m68k_state_save(void *); void m68k_state_load(const void *); }
 // Ensoniq ASR-10 machine glue.
 //
 // Memory map (from the boot ROM's MC68302 chip-select programming):
@@ -12,11 +11,13 @@ extern "C" { unsigned int m68k_state_size(void); void m68k_state_save(void *); v
 //   FF6000-FF7FFF  CS1  (write only, unknown)
 #include "u8file.h"
 #include "asr10.h"
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
 #include <algorithm>
+#include <mutex>
 #include <map>
 #include <string>
 
@@ -26,34 +27,46 @@ extern "C" {
 #include "m68k.h"
 }
 
-Asr10 *g_machine = nullptr;
+static std::atomic<Asr10 *> dasm_machine{ nullptr };
+#define MACHINE(u) static_cast<Asr10 *>(u)
 
 // --------------------------------------------------------------- Musashi glue
 extern "C" {
-unsigned int m68k_read_memory_8(unsigned int a) { return g_machine->read(a, 1); }
-unsigned int m68k_read_memory_16(unsigned int a) { return g_machine->read16(a); }
-unsigned int m68k_read_memory_32(unsigned int a) { return g_machine->read32(a); }
-void m68k_write_memory_8(unsigned int a, unsigned int v) { g_machine->write(a, v, 1); }
-void m68k_write_memory_16(unsigned int a, unsigned int v) { g_machine->write(a, v, 2); }
-void m68k_write_memory_32(unsigned int a, unsigned int v) { g_machine->write(a, v, 4); }
-unsigned int m68k_read_disassembler_8(unsigned int a) { return g_machine->read(a, 1); }
-unsigned int m68k_read_disassembler_16(unsigned int a) { return g_machine->read(a, 2); }
-unsigned int m68k_read_disassembler_32(unsigned int a) { return g_machine->read(a, 4); }
-int asr_int_ack(int level) { return g_machine->imp.int_ack(level); }
+unsigned int m68k_read_memory_8(void *u, unsigned int a) { return MACHINE(u)->read(a, 1); }
+unsigned int m68k_read_memory_16(void *u, unsigned int a) { return MACHINE(u)->read16(a); }
+unsigned int m68k_read_memory_32(void *u, unsigned int a) { return MACHINE(u)->read32(a); }
+void m68k_write_memory_8(void *u, unsigned int a, unsigned int v) { MACHINE(u)->write(a, v, 1); }
+void m68k_write_memory_16(void *u, unsigned int a, unsigned int v) { MACHINE(u)->write(a, v, 2); }
+void m68k_write_memory_32(void *u, unsigned int a, unsigned int v) { MACHINE(u)->write(a, v, 4); }
+// (the disassembler is only used by the command-line tool, which has one machine)
+unsigned int m68k_read_disassembler_8(unsigned int a) { return dasm_machine.load()->read(a, 1); }
+unsigned int m68k_read_disassembler_16(unsigned int a) { return dasm_machine.load()->read(a, 2); }
+unsigned int m68k_read_disassembler_32(unsigned int a) { return dasm_machine.load()->read(a, 4); }
+int asr_int_ack(void *u, int level) { return MACHINE(u)->imp.int_ack(level); }
 void asr_reset_instr(void) {}
-int asr_instr_hook_on = 0;
-void asr_instr_hook(unsigned int pc) { if (g_machine->on_instr) g_machine->on_instr(pc); }
+void asr_instr_hook(void *u, unsigned int pc) { if (MACHINE(u)->on_instr) MACHINE(u)->on_instr(pc); }
+}
+
+Asr10::~Asr10() {
+    m68k_destroy(cpu68);
+    Asr10 *me = this;
+    dasm_machine.compare_exchange_strong(me, nullptr);
 }
 
 Asr10::Asr10() {
-    g_machine = this;
+    dasm_machine = this;
+    {   // (the first 68000 builds the core's opcode table)
+        static std::mutex mx;
+        std::lock_guard<std::mutex> g(mx);
+        cpu68 = m68k_create(this);
+    }
     set_ram_mb(2);
     if (getenv("ASR_NOFX")) fx_enabled = false;
     if (const char *e = getenv("ASR_SLOT")) voice_slot_offset = atoi(e);
     if (const char *e = getenv("ASR_ROUTE")) sscanf(e, "%d,%d,%d,%d,%x", &esp_route[0], &esp_route[1], &esp_route[2], &esp_route[3], &direct_mask);
     imp.mem_read8 = [this](uint32_t a) { return (uint8_t)read(a, 1); };
     imp.mem_write8 = [this](uint32_t a, uint8_t v) { write(a, v, 1); };
-    imp.irq_changed = [](int l) { m68k_set_irq(l); };
+    imp.irq_changed = [this](int l) { m68k_set_irq(cpu68, l); };
     imp.idma_dreq = [this](int) { return (fdc.dreq() || scsi.dreq()) ? 1 : 0; };
     imp.portb_in = [this]() -> uint16_t {
         uint16_t v = 0xffff;
@@ -204,6 +217,7 @@ void Asr10::set_patch_select(int i, bool down) {
 }
 
 void Asr10::reset() {
+    held.clear();
     imp.reset();
     duart.reset();
     scsi.reset();
@@ -212,9 +226,8 @@ void Asr10::reset() {
     esp.reset();
     panel.reset();
     rebuild_map();
-    m68k_init();
-    m68k_set_cpu_type(M68K_CPU_TYPE_68000);
-    m68k_pulse_reset();
+    m68k_set_cpu_type(cpu68, M68K_CPU_TYPE_68000);
+    m68k_pulse_reset(cpu68);
     total_cycles = 0; disk_clock = 0;
     op_pins = 0xff;
     update_tin();
@@ -293,7 +306,7 @@ void Asr10::digital_frame() {
     for (int c = 0; c < 2; c++) if (imp.scc_sync_active(c)) { imp.scc_sync_rx(c, (uint8_t)(s[c] >> 8)); imp.scc_sync_rx(c, (uint8_t)s[c]); }
 }
 
-uint32_t Asr10::last_pc() const { return m68k_get_reg(NULL, M68K_REG_PPC); }
+uint32_t Asr10::last_pc() const { return m68k_get_reg(cpu68, M68K_REG_PPC); }
 
 void Asr10::rebuild_map() {
     for (int p = 0; p < 2048; p++) {
@@ -543,18 +556,32 @@ void Asr10::input_frame(double frame_rate) {
         return (int16_t)(c18 >> 2);
     };
     int16_t sl = conv(l, 60.0 / 131072.0, 1.0), sr = conv(r, -45.0 / 131072.0, 0.99655);   // (-0.03 dB)
-    if (digital_selected()) return;            // the SCCs take the DI-10's data then
-    if (imp.scc_sync_active(0)) { imp.scc_sync_rx(0, (uint8_t)(sl >> 8)); imp.scc_sync_rx(0, (uint8_t)sl); }
-    if (imp.scc_sync_active(1)) { imp.scc_sync_rx(1, (uint8_t)(sr >> 8)); imp.scc_sync_rx(1, (uint8_t)sr); }
+    adc_out[0] = sl; adc_out[1] = sr;
+    if (rec_src() == REC_INPUT) record_frame(sl, sr);   // (otherwise the SCCs take other data: rec_src())
+}
+void Asr10::record_frame(int16_t l, int16_t r) {
+    if (imp.scc_sync_active(0)) { imp.scc_sync_rx(0, (uint8_t)(l >> 8)); imp.scc_sync_rx(0, (uint8_t)l); }
+    if (imp.scc_sync_active(1)) { imp.scc_sync_rx(1, (uint8_t)(r >> 8)); imp.scc_sync_rx(1, (uint8_t)r); }
 }
 
 void Asr10::otto_frame() {
     int32_t ch[12];
     otto.generate_frame(ch);
     lrclk = !lrclk;
+    adc_out[0] = adc_out[1] = 0;
     input_frame(otto.sample_rate(otto_master()));
+    const RecSrc src = rec_src();
     double l = 0, r = 0;
-    if (fx_enabled) {
+    if (src == REC_INPUT_FX) {
+        esp.ser_w(0, adc_out[0]); esp.ser_w(1, adc_out[1]);
+        for (int p = 1; p < 4; p++) if (esp_route[p] >= 0) { esp.ser_w(p * 2, 0); esp.ser_w(p * 2 + 1, 0); }
+        esp.run_frame();
+        const bool off = esp.halted();
+        if (!fx_enabled) record_frame(adc_out[0], adc_out[1]);          // (the program's "effects off")
+        else record_frame(off ? 0 : esp.ser_r(2), off ? 0 : esp.ser_r(3));
+        for (int c = 0; c < 6; c++)
+            if (c < 3 || aux_to_main[c - 3]) { l += ch[c * 2]; r += ch[c * 2 + 1]; }
+    } else if (fx_enabled) {
         // OTTO serial channels feed the ESP serial inputs; ESP SER1 drives the main DAC
         static const char *tsine = getenv("ASR_TEST_SINE");   // debug: freq[:amp] sine into ESP input 1
         if (tsine) {
@@ -574,11 +601,13 @@ void Asr10::otto_frame() {
         if (esp.halted()) {   // while the OS reloads the ESP the outputs are silent on the real unit
             l = r = 0;
         }
+        if (src == REC_MAIN_OUT) record_frame((int16_t)(l / 16.0), (int16_t)(r / 16.0));
         for (int c = 0; c < 6; c++)
             if ((direct_mask & (1 << c)) && (c < 3 || aux_to_main[c - 3])) { l += ch[c * 2]; r += ch[c * 2 + 1]; }
     } else {
         for (int c = 0; c < 6; c++)
             if (c < 3 || aux_to_main[c - 3]) { l += ch[c * 2]; r += ch[c * 2 + 1]; }
+        if (src == REC_MAIN_OUT) record_frame(to16(ch[0] + ch[2] + ch[4]), to16(ch[1] + ch[3] + ch[5]));
     }
     for (int c = 0; c < 6; c++) { chan_peak[c] = std::max(chan_peak[c], std::abs(ch[c * 2]) + 0); }
     const float k = 1.0f / 524288.0f;
@@ -627,13 +656,39 @@ void Asr10::eject_disk() {
     disk_change_pulse();
 }
 
+// The OS closes and opens gaps in the sample memory with two loops of its ROM, a long word at a
+// time: about 2 MB per second, twice over. Copying an effect into an instrument (Command/Effects,
+// COPY TO INST) with 10 MB loaded stops the panel for 10 seconds, on the real machine too, as if
+// it had crashed. When the CPU is in one of these loops, 64 more long words are moved at
+// once, with the registers as the loop would leave them (the interrupts still come in between).
+//   move.l (A0)+,(A1)+ / dbra D0 / dbra D5      move.l -(A4),-(A5) / dbra D2 / dbra D1
+void Asr10::fast_move() {
+    uint32_t pc = m68k_get_reg(cpu68, M68K_REG_PC) & 0xffffff;
+    if (rmap[pc >> 13] != P_ROM) return;
+    uint32_t op = read(pc, 2);
+    if (op == 0x51ca || op == 0x51c8) { pc -= 2; op = read(pc, 2); }   // at the first dbra: as many moves are left
+    const bool up = op == 0x2b24;
+    if (!up && op != 0x22d8) return;
+    if (read(pc + 2, 4) != (up ? 0x51cafffcu : 0x51c8fffcu) || read(pc + 6, 4) != (up ? 0x51c9fff8u : 0x51cdfff8u)) return;
+    const m68k_register_t rs = up ? M68K_REG_A4 : M68K_REG_A0, rd = up ? M68K_REG_A5 : M68K_REG_A1, rn = up ? M68K_REG_D2 : M68K_REG_D0;
+    uint32_t src = m68k_get_reg(cpu68, rs), dst = m68k_get_reg(cpu68, rd), n = m68k_get_reg(cpu68, rn);
+    const uint32_t k = std::min<uint32_t>(64, n & 0xffff);      // (the last one is left to the CPU)
+    if (!k) return;
+    for (uint32_t i = 0; i < k; i++) {
+        if (up) { src -= 4; dst -= 4; write(dst, read(src, 4), 4); }
+        else { write(dst, read(src, 4), 4); src += 4; dst += 4; }
+    }
+    m68k_set_reg(cpu68, rs, src); m68k_set_reg(cpu68, rd, dst); m68k_set_reg(cpu68, rn, n - k);
+}
+
 void Asr10::run(int64_t clocks) {
     int64_t target = total_cycles + clocks;
     if (di10) update_lock();
     update_tin();
-    asr_instr_hook_on = on_instr ? 1 : 0;
+    m68k_set_hook(cpu68, on_instr ? 1 : 0);
     while ((int64_t)total_cycles < target) {
-        int c = m68k_execute(32);
+        if (fast_moves) fast_move();
+        int c = m68k_execute(cpu68, 32);
         total_cycles += c;
         imp.run(c);
         fdc.run(c);
@@ -664,9 +719,9 @@ static uint64_t rom_id(const std::vector<uint8_t> &rom) {
 void Asr10::snap(StateIO &s) {
     s.tag("ASR1");
     std::vector<uint8_t> cpu(m68k_state_size());
-    if (s.saving) m68k_state_save(cpu.data());
+    if (s.saving) m68k_state_save(cpu68, cpu.data());
     s(cpu);
-    if (!s.saving && s.ok && cpu.size() == m68k_state_size()) m68k_state_load(cpu.data());
+    if (!s.saving && s.ok && cpu.size() == m68k_state_size()) m68k_state_load(cpu68, cpu.data());
     s.part(imp); s.part(duart); s.part(fdc); s.part(otto); s.part(esp); s.part(panel); s.part(scsi);
     s.tag("MEM ");
     s(ram);
@@ -691,6 +746,7 @@ std::vector<uint8_t> Asr10::save_state_raw() {
     uint64_t id = rom_id(rom); s(id);
     std::string disk = fdc.has_disk() ? fdc.path : std::string(); s(disk);
     snap(s);
+    s.tag("HELD"); s.part(held);          // (after the end: older versions do not read it)
     return std::move(s.out);
 }
 std::vector<uint8_t> Asr10::pack_state(const std::vector<uint8_t> &raw) { return StateIO::pack(raw, "ASR-10"); }
@@ -708,8 +764,18 @@ bool Asr10::load_state(const std::vector<uint8_t> &data, std::string *why) {
     bool missing = false;
     if (!disk.empty() && (!fdc.has_disk() || fdc.path != disk)) missing = !insert_disk(disk);
     else if (disk.empty() && fdc.has_disk()) eject_disk();
+    StateIO before; before.saving = true; snap(before);
     snap(s);
-    if (!s.ok) { reset(); return fail("damaged save state (the machine was restarted)"); }
+    if (!s.ok) {           // half of it may be in: the machine goes back to what it was, and restarts
+        StateIO b; b.saving = false; b.p = before.out.data(); b.e = b.p + before.out.size();
+        snap(b); reset();
+        return fail("damaged save state, or one made on another kind of computer (the machine was restarted)");
+    }
+    // the notes that were held when the state was made: nobody holds them any more
+    held.clear();
+    if (s.p < s.e) { s.tag("HELD"); s.part(held); if (!s.ok) held.clear(); }
+    else if (otto.voices_running()) held.assume_all();
+    for (uint8_t b : held.release()) duart.rx_byte(0, b);
     if (why) *why = missing ? "the disk " + disk + " was not found: the drive is empty" : std::string();
     return true;
 }

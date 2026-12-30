@@ -19,7 +19,8 @@ static std::map<uint32_t, int> devlog;
 static int loglimit = 4000;
 static unsigned long long total_cycles = 0;
 
-static uint32_t cur_pc() { return m68k_get_reg(NULL, M68K_REG_PPC); }
+static m68k_state *cpu;
+static uint32_t cur_pc() { return m68k_get_reg(cpu, M68K_REG_PPC); }
 
 static void logacc(const char *what, uint32_t a, uint32_t v, int sz, bool w) {
     if (loglimit-- <= 0) return;
@@ -85,18 +86,18 @@ static void wr(uint32_t a, uint32_t v, int sz) {
 }
 
 extern "C" {
-unsigned int m68k_read_memory_8(unsigned int a) { return rd(a, 1); }
-unsigned int m68k_read_memory_16(unsigned int a) { return rd(a, 2); }
-unsigned int m68k_read_memory_32(unsigned int a) { return rd(a, 4); }
-void m68k_write_memory_8(unsigned int a, unsigned int v) { wr(a, v, 1); }
-void m68k_write_memory_16(unsigned int a, unsigned int v) { wr(a, v, 2); }
-void m68k_write_memory_32(unsigned int a, unsigned int v) { wr(a, v, 4); }
+unsigned int m68k_read_memory_8(void *, unsigned int a) { return rd(a, 1); }
+unsigned int m68k_read_memory_16(void *, unsigned int a) { return rd(a, 2); }
+unsigned int m68k_read_memory_32(void *, unsigned int a) { return rd(a, 4); }
+void m68k_write_memory_8(void *, unsigned int a, unsigned int v) { wr(a, v, 1); }
+void m68k_write_memory_16(void *, unsigned int a, unsigned int v) { wr(a, v, 2); }
+void m68k_write_memory_32(void *, unsigned int a, unsigned int v) { wr(a, v, 4); }
 unsigned int m68k_read_disassembler_16(unsigned int a) { return rd(a, 2); }
 unsigned int m68k_read_disassembler_32(unsigned int a) { return rd(a, 4); }
-int asr_int_ack(int level) { return imp.int_ack(level); }
+int asr_int_ack(void *, int level) { return imp.int_ack(level); }
 void asr_reset_instr(void) {}
 static uint32_t trace_from = 0xffffffff; static int trace_n = 0;
-void asr_instr_hook(unsigned int pc) {
+void asr_instr_hook(void *, unsigned int pc) {
     if (trace_n > 0 && total_cycles >= trace_from) {
         char buf[128]; m68k_disassemble(buf, pc, M68K_CPU_TYPE_68000);
         fprintf(stderr, "  %06x: %s\n", pc, buf); trace_n--;
@@ -112,11 +113,11 @@ int main(int argc, char **argv) {
     imp.reset(); imp.log = true;
     imp.mem_read8 = [](uint32_t a) { return (uint8_t)rd(a, 1); };
     imp.mem_write8 = [](uint32_t a, uint8_t v) { wr(a, v, 1); };
-    imp.irq_changed = [](int l) { m68k_set_irq(l); };
+    imp.irq_changed = [](int l) { m68k_set_irq(cpu, l); };
     imp.scc_tx = [](int n, uint8_t b) { fprintf(stderr, "SCC%d TX %02x\n", n + 1, b); };
-    m68k_init(); m68k_set_cpu_type(M68K_CPU_TYPE_68000); m68k_pulse_reset();
+    cpu = m68k_create(nullptr); m68k_set_hook(cpu, 1); m68k_set_cpu_type(cpu, M68K_CPU_TYPE_68000); m68k_pulse_reset(cpu);
     while (total_cycles < (unsigned long long)maxcyc) {
-        int c = m68k_execute(64);
+        int c = m68k_execute(cpu, 64);
         total_cycles += c;
         imp.run(c);
     }

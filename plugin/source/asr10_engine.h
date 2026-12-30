@@ -1,8 +1,8 @@
 // The emulated ASR-10 inside the plug-in: owns one Asr10 machine and runs it in step with the host.
 //
-// The 68000 core (Musashi) keeps its state in globals, so several plug-in instances share it:
-// every access to a machine goes through one process-wide lock and the CPU context of the
-// instance that wants to run is swapped in first (activate()).
+// Each machine has its own 68000 and its own lock, so several plug-in instances run at the same time
+// (hosts process them on several threads). Only whole image files, which instances can share, go
+// through one lock for all (image_files(), u8file.h).
 #pragma once
 #include <filesystem>
 #include <cstdint>
@@ -51,7 +51,8 @@ public:
     std::vector<uint8_t> take_midi_out();          // bytes sent by the ASR (audio thread)
 
     // ----- control (any thread; queued and applied by process(), or directly when not processing)
-    void button(int idx, bool down);               // panel button (RackUI index / AUDIO_A / AUDIO_B)
+    void button(int idx, bool down);               // panel button (RackUI index / AUDIO_A / AUDIO_B / PATCH_L / PATCH_R)
+    static constexpr int PATCH_L = 42, PATCH_R = 43;   // the keyboard's Patch Select buttons
     void analog(int ch, uint16_t v);
     void insert_disk(const std::string &path);     // floppy (or SCSI hard disk when > 2 MB)
     void insert_files(const std::vector<std::string> &files);   // .efe/.efa files: put on a temporary floppy
@@ -99,8 +100,7 @@ public:
     void save_floppy();                            // write back a modified floppy image
 
 private:
-    void activate();                               // global lock must be held
-    void run_commands();                           // global lock held, machine active
+    void run_commands();                           // (mx held)
     void ensure_frames(size_t frames);
     void set_status(const std::string &s);
     std::string attach_scsi_folder(Asr10 &a);     // (re)attach the folder's drives + the user's images
@@ -108,7 +108,10 @@ private:
     void apply_settings(Asr10 &a, bool first);     // read asr10.cfg and apply it
 
     std::unique_ptr<Asr10> m;
-    std::vector<unsigned char> cpu_ctx;
+    // mutable: this branch reads the current device, the floppy path and the SCSI
+    // paths from const accessors, which have to take the lock too. Upstream marks
+    // fold_mx the same way for the same reason.
+    mutable std::mutex mx;                         // guards the machine
     bool ok = false;
     std::string err, user_dir, res_dir;
     double fs = 44100;

@@ -12,6 +12,7 @@ using namespace Steinberg::Vst;
 
 enum ParamIds : ParamID {
     kVolume = 0,          // front panel Volume slider
+    kMidiChannel = 1,     // MIDI In channel: 0 as received, 1..16 all to that channel (many hosts send only channel 1)
     kMidiBase = 1000,     // hidden parameters fed by the host's MIDI controllers: kMidiBase + ch*131 + n
 };
 static const int kMidiPerChannel = 131;          // CC 0..127, aftertouch, pitch bend, program change
@@ -38,6 +39,7 @@ public:
     IPlugView *PLUGIN_API createView(FIDString name) SMTG_OVERRIDE;
     int editor_width = 0;                   // the editor's last size (points), 0 = the default
     int editor_tab = 0;                     // the editor's page: 0 the panel, 1 floppy disks, 2 SCSI drives
+    bool editor_keys = true;                // the computer keyboard works the panel
     // folders chosen in the editor's Floppy / SCSI pages ("" = the stand-alone program's), kept in the project
     std::string floppy_folder, scsi_folder;
 
@@ -52,6 +54,9 @@ public:
     Asr10Engine &engine() { return eng; }
     // editor -> Volume parameter (keeps the host informed)
     void edit_volume(double v);
+    // editor -> MIDI In channel (0 = as received, 1..16)
+    void edit_midi_channel(int ch);
+    int midi_channel() const { return midi_ch.load(); }
 
 private:
     void collect_midi(ProcessData &data);
@@ -60,6 +65,8 @@ private:
     Asr10Engine eng;
     std::vector<EngineMidi> midi;
     double volume = 0.98;
+    std::atomic<int> midi_ch{ 0 };        // the MIDI In channel (kMidiChannel)
+    uint8_t note_ch[16][128] = {};        // channel each held note went to, + 1 (its note off follows it)
     bool clock_on = false;
     // MIDI clock state
     bool was_playing = false;

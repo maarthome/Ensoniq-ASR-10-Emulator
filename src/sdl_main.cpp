@@ -7,6 +7,7 @@
 #include "efe_disk.h"
 #include "ui_text.h"
 #include "native_menu.h"
+#include "free_notice.h"
 #include "win/asr10_icon64.h"
 #include "audio_io.h"
 #include "search_dirs.h"
@@ -737,11 +738,12 @@ int main(int argc, char **argv) {
 
     // ---------------------------------------------------------------- window
 #ifdef _WIN32
+    SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");          // the click that brings the window to the front also counts
     SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON, "1");          // the .exe icon (all sizes) for the window
     SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON_SMALL, "1");
 #endif
     SDL_Window *win = SDL_CreateWindow("Ensoniq ASR-10", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                       (int)(W * scale), (int)(H * scale), SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+                                       (int)(W * scale), (int)((H + NativeMenu::BAR_H) * scale), SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
 #ifndef _WIN32
     if (SDL_Surface *ic = SDL_CreateRGBSurfaceWithFormatFrom((void *)APP_ICON64, 64, 64, 32, 64 * 4, SDL_PIXELFORMAT_ABGR8888)) {
         SDL_SetWindowIcon(win, ic); SDL_FreeSurface(ic);
@@ -749,7 +751,7 @@ int main(int argc, char **argv) {
 #endif
     R = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!R) R = SDL_CreateRenderer(win, -1, 0);
-    SDL_RenderSetLogicalSize(R, W, H);
+    SDL_RenderSetLogicalSize(R, W, H + NativeMenu::BAR_H);
     VfdRenderer vfd;
     if (!vfd.init(R)) { fprintf(stderr, "VFD textures: %s\n", SDL_GetError()); return 1; }
     vfd.set_lcd(force_display.empty() ? cfg.lcd : force_display == "lcd");
@@ -1013,6 +1015,8 @@ int main(int argc, char **argv) {
     Settings edit;                                  // settings being edited
     std::vector<std::string> midi_ins, midi_outs;
     NativeMenu nmenu;
+    FreeNotice notice;
+    notice.open = cfg.notice_seen != APP_VERSION && quit_at < 0;     // (not in the automatic tests)
     std::string opt_msg, scsi_note;
     enum { O_API, O_OUT, O_RATE, O_BUF, O_MAIN, O_AUX1, O_AUX2, O_AUX3, O_DOUT, O_IN, O_INL, O_INR, O_DIN, O_MIDIIN, O_MIDIOUT, O_SCSI, O_NEWSIZE, O_NEWMAKE, O_BOOT, O_DISPLAY, O_FAST, O_FLOPDIR, O_LIBDIR, O_LABDIR, O_N };
     static const unsigned BUFS[] = { 32, 64, 128, 256, 512, 1024, 2048 };
@@ -1397,11 +1401,11 @@ int main(int argc, char **argv) {
         if (nh == H_cur) return;
         int ww, wh; SDL_GetWindowSize(win, &ww, &wh);
         bool resizable = !(SDL_GetWindowFlags(win) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP));
-        float sc = (float)wh / H_cur;
+        float sc = (float)wh / (H_cur + NativeMenu::BAR_H);
         H_cur = nh; status_y = full ? STATUS_Y : STRIP_Y;
-        SDL_RenderSetLogicalSize(R, W, H_cur);
+        SDL_RenderSetLogicalSize(R, W, H_cur + NativeMenu::BAR_H);
         nmenu.set_aspect(W, H_cur);
-        if (resizable) SDL_SetWindowSize(win, ww, (int)(H_cur * sc + 0.5f));
+        if (resizable) SDL_SetWindowSize(win, ww, (int)((H_cur + NativeMenu::BAR_H) * sc + 0.5f));
     };
     nmenu.init(win, show_kb);
     nmenu.set_display(vfd.lcd(), cfg.colour);
@@ -1562,6 +1566,18 @@ int main(int argc, char **argv) {
     std::string shown_title;
 
     while (!quit) {
+        // an ASIO driver that asked for a reset: its device is opened again from here (after a moment, as
+        // drivers ask several times in a row; not for ever, if opening it makes the driver ask again)
+        {
+            static Uint32 asked = 0, first = 0; static int times = 0;
+            const Uint32 now = SDL_GetTicks();
+            if (aio.reset_requested()) asked = now | 1;
+            if (asked && now - asked > 250) {
+                asked = 0;
+                if (now - first > 10000) { first = now; times = 0; }
+                if (++times <= 4) { std::lock_guard<std::mutex> g(mmx); apply_audio(); }
+            }
+        }
         safe.tick(SDL_GetTicks());   // (the devices have run a while: the marker goes)
         Panel pv;                     // snapshot of the machine state for drawing
         bool fdc_dirty, has_disk, scsi_fitted, drive_busy, audio_leds[4];
@@ -1569,16 +1585,33 @@ int main(int argc, char **argv) {
         float in_lvl[2];
         std::string scsi_sum, disk_path;
         std::string bus_paths[8];
+        bool had_events = false;      // (the frame is drawn again when something happened)
         bool want_options = false, want_oex = false, want_scsi_folder = false, want_scsi_mount = false, want_apply = false, want_kb_toggle = false, want_open = false, want_record = false, want_export = false, want_floppy = false, want_floppy_folder = false, want_scsi_lib = false, want_scsi_lib_folder = false;
         {
             // collect the events first: on Windows SDL_PollEvent can block while the window is
             // dragged, and the machine must not stay locked meanwhile
             std::vector<SDL_Event> evs;
-            { SDL_Event ev; while (SDL_PollEvent(&ev)) evs.push_back(ev); }
+            // (the menu commands are read here: SDL reuses the Windows message of an event on the next
+            // SDL_PollEvent, so read later they would often be lost)
+            std::vector<NativeMenu::Cmd> cmds;
+            {
+                SDL_Event ev;
+                while (SDL_PollEvent(&ev)) {
+                    NativeMenu::Cmd mc = nmenu.command(ev);
+                    if (nmenu.bar_event(ev, mc) && !mc) { had_events = true; continue; }     // (Linux: the menu in the window)
+                    if (!mc && notice.event(ev)) {
+                        had_events = true;
+                        if (!notice.open) { cfg.notice_seen = APP_VERSION; cfg.save(); }
+                        continue;
+                    }
+                    if (ev.type == SDL_SYSWMEVENT && !mc) continue;      // other Windows messages: not used
+                    evs.push_back(ev); cmds.push_back(mc); had_events = true;
+                }
+            }
             std::unique_lock<std::mutex> lk(mmx, std::defer_lock);
             for (SDL_Event &e : evs) {
                 if (e.type == SDL_QUIT) { quit = true; break; }
-                if (NativeMenu::Cmd mc = nmenu.command(e)) {
+                if (const NativeMenu::Cmd mc = cmds[&e - evs.data()]) {
                     if (!lk.owns_lock()) lk.lock();
                     switch (mc) {
                     case NativeMenu::OPEN_DISK: want_open = true; break;
@@ -1820,7 +1853,7 @@ int main(int argc, char **argv) {
                 case SDL_WINDOWEVENT:   // no native aspect lock here: correct the height after a resize
                     if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED
                         && !(SDL_GetWindowFlags(win) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP))) {
-                        int ww = e.window.data1, wh = e.window.data2, want = (int)((float)ww * H_cur / W + 0.5f);
+                        int ww = e.window.data1, wh = e.window.data2, want = (int)((float)ww * (H_cur + NativeMenu::BAR_H) / W + 0.5f);
                         if (std::abs(want - wh) > 2) SDL_SetWindowSize(win, ww, want);
                     }
                     break;
@@ -2176,10 +2209,48 @@ int main(int argc, char **argv) {
         // ------------------------------------------------------------ draw
         uint32_t t = SDL_GetTicks();
         bool blink_on = (t / 250) & 1;
+        // Nothing to draw when nothing has changed: the display, LEDs, sliders, keys, status line and
+        // the mouse are the same as in the last frame (with the options or a drive page open, and at
+        // least every two seconds, it is drawn anyway). The window keeps its picture meanwhile.
+        {
+            static uint64_t last_key = 0;
+            static uint32_t last_draw = 0;
+            uint64_t k = 1469598103934665603ull;
+            auto mix = [&](uint64_t v) { k = (k ^ v) * 1099511628211ull; };
+            bool blinks = false;           // (LEDs, annunciators or characters that blink)
+            for (int i = 0; i < 16; i++) blinks |= pv.ind[i] % 3 == 2 || pv.ind2[i] % 3 == 2 || pv.ind3[i] % 3 == 2;
+            for (int i = 0; i < Panel::COLS; i++) blinks |= (pv.attr[i] & 4) != 0;
+            if (blinks) mix(t / 250);
+            mix(pv.updates); mix((uint64_t)(held_button + 1)); mix((uint64_t)(held_key + 1));
+            mix(has_disk); mix(drive_busy); mix(power_held); mix(fdc_dirty); mix(scsi_act); mix(scsi_wr);
+            for (bool a : audio_leds) mix(a);
+            for (float l : in_lvl) mix((l >= 0.063f) | (l >= 0.5f) << 1);          // (the input LEDs' levels)
+            mix((uint64_t)(in_level * 1e6)); mix((uint64_t)midi_view.patch.load());
+            {   // (the SCSI LED blinks for a moment after each access)
+                static uint32_t seen = 0, seen_t = 0;
+                if (scsi_act != seen) { seen = scsi_act; seen_t = t; }
+                if (t - seen_t < 400) mix(t / 25);
+            }
+            for (const Ctl &c : controls) mix((uint64_t)(c.val * 1e6));
+            for (int i = 0; i < KEYS; i++) mix(midi_view.note[i].load());
+            mix(midi_view.bend.load()); mix(midi_view.mod.load());
+            mix(std::hash<std::string>()(status)); mix(status_t);
+            if (t - status_t < 12000) mix((t - status_t) / 100);
+            int mx, my; const uint32_t mb = SDL_GetMouseState(&mx, &my); mix((uint64_t)mx << 32 | (uint32_t)my); mix(mb);
+            mix(rec.active()); mix((uint64_t)H_cur);
+            const bool must = had_events || opts_open || phys.open || job.open || scsi_open || floppy_open || shot_at == -2 || t - last_draw > 2000;
+            if (!must && k == last_key) { SDL_Delay(15); continue; }
+            last_key = k; last_draw = t;
+        }
         // the whole window first: with a window of other proportions (maximized, full screen) the
         // bars beside the panel would otherwise show old frames
         SDL_SetRenderDrawColor(R, 0x0c, 0x0d, 0x0e, 255);
         SDL_RenderClear(R);
+        if (NativeMenu::BAR_H) {               // the panel goes under the menu bar
+            SDL_Rect vp; SDL_RenderGetViewport(R, &vp);
+            vp.y += NativeMenu::BAR_H; vp.h = H_cur;
+            SDL_RenderSetViewport(R, &vp);
+        }
         fill(0, 0, W, H_cur, 0x0c0d0e);
         {
             bool held_any[64] = {};
@@ -2509,6 +2580,7 @@ int main(int argc, char **argv) {
             ui.draw(UiText::BODY, ui.fit(UiText::BODY, mi, 640), OX + 280.0f, sy + 20.0f, LEG);
             if (!opt_msg.empty()) ui.draw(UiText::BODY, ui.fit(UiText::BODY, opt_msg, OW - 400.0f), OX + 36.0f, sy + 44.0f, 0xff8070);
             else if (!scsi_note.empty()) ui.draw(UiText::BODY, ui.fit(UiText::BODY, scsi_note, OW - 400.0f), OX + 36.0f, sy + 44.0f, 0x80e080);
+            else ui.draw(UiText::SMALL, FreeNotice::SHORT_TEXT, OX + 36.0f, sy + 45.0f, 0x9a9ca0);
             ui.draw(UiText::SMALL, "Click a field to see its choices  ·  Arrows/Tab: move between fields  ·  Enter: open/choose  ·  A: apply  ·  Esc: close",
                     OX + 36.0f, OY + OH - 22.0f, 0x7a7c80);
             // buttons with their legends above, like the panel buttons
@@ -2652,6 +2724,11 @@ int main(int argc, char **argv) {
         if (floppy_open) {
             fpage.draw(R, ui, SDL_Rect{ 24, 16, W - 48, H_cur - 32 }, has_disk ? disk_path : std::string(), display_colour(cfg.colour).accent, mouse_x, mouse_y);
         }
+        notice.draw(R, ui, W, H_cur, display_colour(cfg.colour).accent);
+        if (NativeMenu::BAR_H) {
+            SDL_RenderSetLogicalSize(R, W, H_cur + NativeMenu::BAR_H);      // (the whole window again)
+            nmenu.bar_draw(R, ui, W, H_cur);
+        }
         if (shot_at == -2) {
             int ow, oh; SDL_GetRendererOutputSize(R, &ow, &oh);      // (the window's real pixels)
             SDL_Surface *sf = SDL_CreateRGBSurfaceWithFormat(0, ow, oh, 32, SDL_PIXELFORMAT_ARGB8888);
@@ -2659,12 +2736,21 @@ int main(int argc, char **argv) {
             SDL_Rect all{ 0, 0, ow, oh };
             if (SDL_RenderReadPixels(R, &all, SDL_PIXELFORMAT_ARGB8888, sf->pixels, sf->pitch) == 0)
                 SDL_SaveBMP(sf, shot_path.c_str());
-            SDL_RenderSetLogicalSize(R, W, H_cur);
+            SDL_RenderSetLogicalSize(R, W, H_cur + NativeMenu::BAR_H);
             SDL_FreeSurface(sf);
             shot_at = -1;
         }
         SDL_RenderPresent(R);
-        SDL_Delay(audio_active ? 1 : 5);
+        // at most 60 frames a second (the panel needs no more; screens at 120-144 Hz, or no vsync,
+        // would draw it two or more times as often for nothing)
+        {
+            static uint64_t next_frame = 0;
+            const uint64_t pf = SDL_GetPerformanceFrequency(), now = SDL_GetPerformanceCounter(), per = pf / 60;
+            if (next_frame > now && next_frame - now < per * 2) SDL_Delay((Uint32)((next_frame - now) * 1000 / pf));
+            else if (!audio_active) SDL_Delay(1);
+            const uint64_t t = SDL_GetPerformanceCounter();
+            next_frame = (next_frame > t && next_frame - t < per * 2) ? next_frame + per : t + per;
+        }
     }
     stop = true;
     emu.join();

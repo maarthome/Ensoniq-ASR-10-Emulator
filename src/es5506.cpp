@@ -339,6 +339,14 @@ uint8_t ES5506::read(int offset) {
     return m_read_latch >> 24;
 }
 
+bool ES5506::voices_running() const {
+    for (int n = 0; n <= m_active_voices; n++) {
+        const Voice &v = m_voice[n];
+        if (!(v.control & CONTROL_STOPMASK) && (v.lvol | v.rvol)) return true;
+    }
+    return false;
+}
+
 void ES5506::dump(FILE *f) const {
     fprintf(f, "OTTO active=%d mode=%02x page=%02x irqv=%02x\n", m_active_voices, m_mode, m_page, m_irqv);
     for (int n = 0; n < 32; n++) {

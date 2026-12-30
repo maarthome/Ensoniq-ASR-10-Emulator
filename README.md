@@ -13,8 +13,9 @@ original operating system from a floppy image, on an emulated 68000 CPU, ES5506 
 ES5510 (ESP) effects DSP, floppy controller and SCSI. Nothing of the OS is faked, so it behaves like
 the real instrument: sampling, effects, sequencer, Audio Tracks, disks.
 
-Available as an app for **Windows** and **macOS** (Apple Silicon and Intel), as a **VST3 instrument plug-in**
-for both and as an **Audio Unit** for Logic Pro and GarageBand, with installers or as portable packages.
+Available as an app for **Windows**, **macOS** (Apple Silicon and Intel) and **Linux** (x86_64), as a **VST3
+instrument plug-in** for all three and as an **Audio Unit** for Logic Pro and GarageBand, with installers
+(Windows and macOS) or as portable packages.
 
 ## New in 2.0
 
@@ -56,14 +57,16 @@ for both and as an **Audio Unit** for Logic Pro and GarageBand, with installers 
 
 ## Download
 
-Get the latest release from the [Releases](../../releases) page. Each system has an **installer**
-(with an uninstaller) and a **portable** package (a folder to unzip anywhere, nothing installed).
+Get the latest release from the [Releases](../../releases) page. Windows and macOS have an
+**installer** (with an uninstaller) and a **portable** package (a folder to unzip anywhere, nothing
+installed); Linux has a portable package.
 The installer zips hold the installer (`Setup.exe` / `.dmg`), a README and the licences.
 
 | | Installer | Portable |
 |---|---|---|
 | **Windows** (64-bit) | `ASR10-Emulator-Windows-Setup.zip` | `ASR10-Emulator-Windows-Portable.zip` |
 | **macOS** (Apple Silicon and Intel, 11 or later) | `ASR10-Emulator-macOS-Installer.zip` | `ASR10-Emulator-macOS-Portable.zip` |
+| **Linux** (x86_64, glibc 2.35 or later) | | `ASR10-Emulator-Linux-x86_64.tar.gz` |
 
 Both installers ask for **your own ROMs and OS disk**: the low and high firmware (`.bin`) and the
 operating system disk image (`.img`, `.hfe`, `.ede` or `.eda`). They copy them into the program's `roms`
@@ -78,15 +81,21 @@ your ROMs, disk images and settings.
 **macOS installer:** the app goes in Applications › **ASR-10 Emulator** (with its `roms` and `scsi`
 folders and an uninstaller), the VST3 plug-in in `/Library/Audio/Plug-Ins/VST3` and the **Audio Unit**
 (Logic Pro, GarageBand) in `/Library/Audio/Plug-Ins/Components`; *Customize* lets you leave the plug-ins
-out. It comes in a disk image (`.dmg`): open it, then *Install {prod}*. The installer is not signed by Apple: if macOS refuses to open it, right-click it › **Open** (or System
+out. It comes in a disk image (`.dmg`): open it, then *Install ASR-10 Emulator*. The installer is not signed by Apple: if macOS refuses to open it, right-click it › **Open** (or System
 Settings › Privacy & Security › **Open Anyway**). To remove everything, open *Uninstall ASR-10 Emulator*
 in the same folder (it can keep your ROMs, disk images and settings).
+
+**Linux package:** unpack it anywhere (`tar xzf ASR10-Emulator-Linux-x86_64.tar.gz`), copy your ROMs and OS disk
+into its `roms` folder and start `./asr10`. It needs a 64-bit PC with glibc 2.35 or later (Ubuntu 22.04,
+Debian 12, Fedora 36...). Optional: `./install.sh` adds the program to your applications menu and the VST3
+plug-in to `~/.vst3`, for you only (`./install.sh --remove` takes them away). The menus are at the top of the
+window; the file and folder choosers use `zenity` or `kdialog`. More details: `README.txt` in the package.
 
 **Portable packages:**
 
 | File | What it is |
 |---|---|
-| `asr10.exe` / `ASR-10.app` | the emulator |
+| `asr10.exe` / `ASR-10.app` / `asr10` (Linux) | the emulator |
 | `asr10-cli(.exe)` | command-line version (tests, rendering to WAV) |
 | `VST3/ASR10.vst3` | the VST3 instrument plug-in |
 | `AU/ASR10.component` (macOS) | the Audio Unit (Logic Pro, GarageBand) |
@@ -113,7 +122,7 @@ in the same folder (it can keep your ROMs, disk images and settings).
 ## You need your own ROM and OS disk
 
 The ROM and the operating system belong to Ensoniq/E-mu and are **not included**. You have to source them from your unit. Put them in the
-`roms` folder next to `asr10.exe` (Windows) or `ASR-10.app` (macOS):
+`roms` folder next to `asr10.exe` (Windows), `ASR-10.app` (macOS) or `asr10` (Linux):
 
 - the two v1.5 EPROMs: `asr-648c-lo-1.5b.bin` and `asr-65e0-hi-1.5b.bin` (or `asr_lo.bin` / `asr_hi.bin`);
 - the OS floppy image, e.g. `os353.img`.
@@ -136,14 +145,17 @@ The ROM and the operating system belong to Ensoniq/E-mu and are **not included**
   folder next to the program: nothing is fetched from `%APPDATA%`, so deleting it there removes it.
 - **Patch Select:** the two buttons on the keyboard strip work as on the ASR-10 keyboard (and the rack's rear Patch Select jack): click = held, right click = latched on/off (to have both, `**`), keys `[` and `]`.
 - **Input Level pot:** left of the input LEDs (on the real rack it is on the back panel). Drag it up/down or use the mouse wheel over it; double click = 0 dB. Range: off to +18 dB (0 dB at two thirds of the travel). The gain is applied before the A/D, so the input LEDs and the OS level meter follow it, and too much gain clips as on the hardware.
+- **Sampling sources:** press Sample, then choose `REC SRC` with the arrows. `INPUTDRY` records the audio
+  input, `INPUT+FX` the input through the current effect (the instruments then play without it), and
+  `MAIN-OUT` resamples the ASR-10's own main output with its effects, whatever comes in at the input.
 - **SCSI activity LED:** the red LED above the floppy drive blinks while the SCSI bus is in use: slowly while reading, fast while writing.
 - **ROMs not found:** the program lists the folders it searched and offers "Choose folder..."; the chosen folder is remembered (the plug-in uses it too).
 - **Up + Down together** jumps to the middle of the value's range (0 for -99..+99, 50 for 0..99), as
   on the real unit: right-click an arrow, or press both arrow keys.
 - **Settings** (Settings menu, Ctrl+O): audio driver (Windows: WASAPI, DirectSound, ASIO...; macOS:
-  Core Audio), outputs, sample rate, buffer, AUX 1-3 routing, sampler input, MIDI ports, and the SCSI
+  Core Audio; Linux: ALSA, PulseAudio, JACK), outputs, sample rate, buffer, AUX 1-3 routing, sampler input, MIDI ports, and the SCSI
   drives, disk and picture folders. Settings are kept in `%APPDATA%\Ensoniq\ASR10emu\asr10.cfg` (macOS:
-  `~/Library/Application Support/Ensoniq/ASR10emu/asr10.cfg`).
+  `~/Library/Application Support/Ensoniq/ASR10emu/asr10.cfg`; Linux: `~/.local/share/Ensoniq/ASR10emu/asr10.cfg`).
 
 **Computer keyboard** (it does not play notes: use a MIDI keyboard or the on-screen keyboard):
 
@@ -216,7 +228,7 @@ resampled to the computer's rate.
 
 1. The installers put the plug-ins in place. From a portable package, copy the whole `VST3\ASR10.vst3`
    folder to `C:\Program Files\Common Files\VST3` (Windows) or to `~/Library/Audio/Plug-Ins/VST3/`
-   (macOS), and on macOS `AU/ASR10.component` to `~/Library/Audio/Plug-Ins/Components/` (Logic Pro,
+   (macOS) or `~/.vst3` (Linux; `./install.sh` does it), and on macOS `AU/ASR10.component` to `~/Library/Audio/Plug-Ins/Components/` (Logic Pro,
    GarageBand and other Audio Unit hosts).
 2. Run the app (`asr10.exe` / `ASR-10.app`) once: the plug-in then uses the same ROMs, OS disk, SCSI folder and settings as
    the app.
@@ -231,6 +243,11 @@ resampled to the computer's rate.
 - The editor has tabs at the top: **Panel**, **Floppy disks** and **SCSI drives**. On the panel, click
   the drive slot to choose a disk image (`.img`, `.ede`, `.eda`, `.hfe`) or instrument files, or drag
   them onto it (where the host passes drops on to plug-ins); on the other two, click a disk or a drive.
+- **Computer keyboard:** click the plug-in's window, then use the app's keys (see the table above; Ctrl+E and
+  Ctrl+Space / Shift+Space too). On the Floppy and SCSI pages the arrows and Page Up / Down scroll and Esc
+  closes. The other keys and Ctrl / Cmd shortcuts are left to the host. **Keyboard: on / off** at the top right
+  gives all the keys back to the host (kept in the project). Some hosts keep keys such as Space for
+  themselves; look for an option such as "send all keyboard input to the plug-in".
 - The plug-in has no settings of its own: change them in the app and the plug-in follows.
 - **Each project keeps its own machine:** the whole machine (memory, disks, settings) is saved with the
   project, and on reopening it carries on exactly where it was.
@@ -247,7 +264,8 @@ cmake -S plugin -B build-vst && cmake --build build-vst # VST3 plug-in (download
 
 On macOS, `./build-mac.sh` builds the app, the VST3 and the Audio Unit and makes both packages (the
 installer with `installer/mac/make-pkg.sh`). The Windows packages are made by `installer/windows/package.sh`
-(NSIS for the installer); `.github/workflows/windows.yml` shows the whole cross-compiled build.
+(NSIS for the installer); `.github/workflows/windows.yml` shows the whole cross-compiled build. The Linux package
+is made by `installer/linux/package.sh` (`.github/workflows/linux.yml` lists the libraries it needs).
 
 Technical notes (emulated hardware, protocols, tests), in Portuguese: [docs/TECHNICAL-pt.md](docs/TECHNICAL-pt.md).
 

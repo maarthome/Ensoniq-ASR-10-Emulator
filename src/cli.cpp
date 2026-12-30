@@ -50,7 +50,7 @@ int main(int argc, char **argv) {
     std::vector<std::pair<int,int>> analog_init;
     std::vector<std::pair<double,std::pair<int,int>>> patchev;
     std::vector<std::pair<double, std::pair<int,int>>> analog_at;
-    bool trace_io = false, panel_log = false, fdc_log = false, trap_log = false, pc_hist = false;
+    bool trace_io = false, panel_log = false, fdc_log = false, trap_log = false, real_moves = false, pc_hist = false;
     std::vector<std::pair<double, std::vector<uint8_t>>> midi;   // time, bytes
     std::vector<std::pair<double, std::pair<int,int>>> buttons;  // time, (code, down)
     int ram_mb = 16;   // maximum memory expansion (2 MB = base unit)
@@ -96,6 +96,7 @@ int main(int argc, char **argv) {
         else if (a == "--panel-log") panel_log = true;
         else if (a == "--fdc-log") fdc_log = true;
         else if (a == "--trap-log") trap_log = true;
+        else if (a == "--real-moves") real_moves = true;   // (the memory moves at the real machine's speed)
         else if (a == "--dump-ram") dump_ram = next();
         else if (a == "--esp-list") esp_list = true;
         else if (a == "--rack") rack_panel = true;
@@ -178,6 +179,7 @@ int main(int argc, char **argv) {
     m.panel.rack = rack_panel;
     m.fdc.log = fdc_log;
     m.di10 = di10;
+    m.fast_moves = !real_moves;
     m.reset();
     m.scsi_fitted = !no_scsi;
     m.scsi.log = scsi_log;
@@ -221,16 +223,16 @@ int main(int argc, char **argv) {
         if ((pc == trace_pc || trace_pc == 1) && m.cycles() / m.cpu_clock >= trace_after) tracing = true;
         if (tracing && trace_cnt > 0) {
             char buf[128]; m68k_disassemble(buf, pc, M68K_CPU_TYPE_68000);
-            fprintf(stderr, "T %06x: %-40s D0=%08x D1=%08x D2=%08x D3=%08x A0=%08x\n", pc, buf, m68k_get_reg(NULL, M68K_REG_D0), m68k_get_reg(NULL, M68K_REG_D1), m68k_get_reg(NULL, M68K_REG_D2), m68k_get_reg(NULL, M68K_REG_D3), m68k_get_reg(NULL, M68K_REG_A0));
+            fprintf(stderr, "T %06x: %-40s D0=%08x D1=%08x D2=%08x D3=%08x A0=%08x\n", pc, buf, m68k_get_reg(m.cpu68, M68K_REG_D0), m68k_get_reg(m.cpu68, M68K_REG_D1), m68k_get_reg(m.cpu68, M68K_REG_D2), m68k_get_reg(m.cpu68, M68K_REG_D3), m68k_get_reg(m.cpu68, M68K_REG_A0));
             if (--trace_cnt == 0) tracing = false;
         }
         ring[rp++ & 63] = pc;
         for (auto b : breaks) if (pc == b && m.cycles() / m.cpu_clock >= trace_after) {
-            fprintf(stderr, "[BREAK] %06x t=%.4f SR=%04x SP=%08x USP=%08x\n", pc, m.cycles() / m.cpu_clock, m68k_get_reg(NULL, M68K_REG_SR), m68k_get_reg(NULL, M68K_REG_SP), m68k_get_reg(NULL, M68K_REG_USP));
-            for (int r = 0; r < 8; r++) fprintf(stderr, "  D%d=%08x A%d=%08x\n", r, m68k_get_reg(NULL, (m68k_register_t)(M68K_REG_D0 + r)), r, m68k_get_reg(NULL, (m68k_register_t)(M68K_REG_A0 + r)));
-            uint32_t sp = m68k_get_reg(NULL, M68K_REG_SP);
+            fprintf(stderr, "[BREAK] %06x t=%.4f SR=%04x SP=%08x USP=%08x\n", pc, m.cycles() / m.cpu_clock, m68k_get_reg(m.cpu68, M68K_REG_SR), m68k_get_reg(m.cpu68, M68K_REG_SP), m68k_get_reg(m.cpu68, M68K_REG_USP));
+            for (int r = 0; r < 8; r++) fprintf(stderr, "  D%d=%08x A%d=%08x\n", r, m68k_get_reg(m.cpu68, (m68k_register_t)(M68K_REG_D0 + r)), r, m68k_get_reg(m.cpu68, (m68k_register_t)(M68K_REG_A0 + r)));
+            uint32_t sp = m68k_get_reg(m.cpu68, M68K_REG_SP);
             fprintf(stderr, "  stack:"); for (int k = 0; k < 16; k++) fprintf(stderr, " %04x", m.read(sp + k * 2, 2)); fprintf(stderr, "\n");
-            uint32_t usp = m68k_get_reg(NULL, M68K_REG_USP);
+            uint32_t usp = m68k_get_reg(m.cpu68, M68K_REG_USP);
             fprintf(stderr, "  ustack:"); for (int k = 0; k < 24; k++) fprintf(stderr, " %04x", m.read(usp + k * 2, 2)); fprintf(stderr, "\n");
             fprintf(stderr, "  recent pcs:"); for (int k = 0; k < 64; k++) fprintf(stderr, " %06x", ring[(rp + k) & 63]); fprintf(stderr, "\n");
         }
@@ -238,7 +240,7 @@ int main(int argc, char **argv) {
         if (trap_log) {
             uint16_t op = m.read(pc, 2);
             if ((op & 0xfff0) == 0x4e40 && (op & 15) == 0)
-                fprintf(stderr, "[TRAP0] pc=%06x D0=%08x t=%.3f\n", pc, m68k_get_reg(NULL, M68K_REG_D0), m.cycles() / m.cpu_clock);
+                fprintf(stderr, "[TRAP0] pc=%06x D0=%08x t=%.3f\n", pc, m68k_get_reg(m.cpu68, M68K_REG_D0), m.cycles() / m.cpu_clock);
         }
     };
     m.midi_out = [](uint8_t b) { fprintf(stderr, "[MIDI OUT] %02x\n", b); };

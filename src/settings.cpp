@@ -37,6 +37,7 @@ bool Settings::load(const std::string &file) {
         else if (k == "show_keyboard") show_keyboard = n != 0;
         else if (k == "input_level") { float f = (float)atof(v.c_str()); input_level = f < 0 ? 0 : f > 1 ? 1 : f; }
         else if (k == "display") lcd = (v == "lcd");
+        else if (k == "notice_seen") notice_seen = v;
         else if (k == "colour") colour = display_colour_index(v);
         else if (k == "dac") {}                // (no longer a choice: always the TDA1541A)
         else if (k == "scsi_dir") scsi_dir = v;
@@ -72,6 +73,7 @@ bool Settings::save() const {
     fprintf(f, "# 1 = show the keyboard strip below the panel (F9 / View > Show Keyboard)\nshow_keyboard=%d\n", show_keyboard ? 1 : 0);
     fprintf(f, "# Input Level pot: 0..1 (0 = off, 0.667 = 0 dB, 1 = +18 dB)\ninput_level=%.3f\n", input_level);
     fprintf(f, "# display: vfd (the original) or lcd (purple graphic LCD)\ndisplay=%s\n", lcd ? "lcd" : "vfd");
+    fprintf(f, "# version whose \"free software\" notice was closed\nnotice_seen=%s\n", notice_seen.c_str());
     fprintf(f, "# colour of the display and of the blue legends: cyan (the original: cyan VFD / purple LCD), red, yellow, green, blue, pink, white, orange, purple\ncolour=%s\n", display_colour(colour).key);
     fprintf(f, "# folder of the SCSI drive images (HD0.img, CD5.iso ...); empty = \"scsi\" next to the program\nscsi_dir=%s\n", scsi_dir.c_str());
     fprintf(f, "# folder of the floppy disk images shown by the Floppy page\nfloppy_dir=%s\n", floppy_dir.c_str());

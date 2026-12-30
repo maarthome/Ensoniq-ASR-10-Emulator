@@ -46,6 +46,12 @@ tresult PLUGIN_API Plugin::initialize(FUnknown *context) {
     addEventOutput(STR16("MIDI Out"), 16);
 
     parameters.addParameter(STR16("Volume"), STR16("%"), 0, volume, ParameterInfo::kCanAutomate, kVolume);
+    {
+        auto *p = new StringListParameter(STR16("MIDI In channel"), kMidiChannel, nullptr, ParameterInfo::kCanAutomate | ParameterInfo::kIsList);
+        p->appendString(STR16("As received"));
+        for (int ch = 1; ch <= 16; ch++) { String128 t; Steinberg::UString(t, 128).printInt(ch); p->appendString(t); }
+        parameters.addParameter(p);
+    }
     for (int ch = 0; ch < 16; ch++)
         for (int n = 0; n < kMidiPerChannel; n++) {
             char name[48];
@@ -93,6 +99,7 @@ tresult PLUGIN_API Plugin::setBusArrangements(SpeakerArrangement *inputs, int32 
 static inline uint8_t to7(double v) { int x = (int)std::lround(v * 127.0); return (uint8_t)(x < 0 ? 0 : x > 127 ? 127 : x); }
 
 void Plugin::collect_midi(ProcessData &data) {
+    const size_t first = midi.size();
     if (IParameterChanges *pc = data.inputParameterChanges) {
         for (int32 i = 0; i < pc->getParameterCount(); i++) {
             IParamValueQueue *q = pc->getParameterData(i);
@@ -102,6 +109,8 @@ void Plugin::collect_midi(ProcessData &data) {
             int32 off; ParamValue v;
             if (id == kVolume && n > 0 && q->getPoint(n - 1, off, v) == kResultOk) {
                 volume = v; eng.analog(Asr10::AN_VOLUME, (uint16_t)(v * 1000));
+            } else if (id == kMidiChannel && n > 0 && q->getPoint(n - 1, off, v) == kResultOk) {
+                midi_ch = std::clamp((int)std::lround(v * 16), 0, 16);
             } else if (id >= kMidiBase && id < kMidiBase + 16 * kMidiPerChannel) {
                 int idx = (int)(id - kMidiBase), ch = idx / kMidiPerChannel, c = idx % kMidiPerChannel;
                 for (int32 p = 0; p < n; p++) {
@@ -148,6 +157,24 @@ void Plugin::collect_midi(ProcessData &data) {
             default: break;
             }
         }
+    }
+    // the MIDI In channel chosen in the plug-in; a note off goes where its note on went
+    const int fixed = midi_ch.load();
+    bool sysex = false;
+    for (size_t i = first; i < midi.size(); i++) {
+        EngineMidi &m = midi[i];
+        if (m.len < 1) continue;
+        if (m.bytes[0] == 0xF0) sysex = true;
+        if (sysex) { for (int k = 0; k < m.len; k++) if (m.bytes[k] == 0xF7) sysex = false; continue; }
+        const int st = m.bytes[0] & 0xF0, ch = m.bytes[0] & 15;
+        if (st < 0x80 || st == 0xF0) continue;
+        int to = fixed;
+        if (st == 0x80 || st == 0x90) {
+            uint8_t &held = note_ch[ch][m.bytes[1] & 127];
+            if (st == 0x90) held = (uint8_t)(fixed + 1);
+            else if (held) { to = held - 1; held = 0; }
+        }
+        if (to > 0) m.bytes[0] = (uint8_t)(st | (to - 1));
     }
 }
 
@@ -203,9 +230,11 @@ void Plugin::send_midi_out(ProcessData &data) {
 
 // ------------------------------------------------------------------ audio
 tresult PLUGIN_API Plugin::process(ProcessData &data) {
-    midi.clear();
     collect_midi(data);
-    if (data.numSamples <= 0) return kResultOk;
+    if (data.numSamples <= 0) {          // a block without audio can carry events (note offs when the host stops): for the next one
+        for (EngineMidi &e : midi) e.offset = 0;
+        return kResultOk;
+    }
     std::stable_sort(midi.begin(), midi.end(), [](const EngineMidi &a, const EngineMidi &b) { return a.offset < b.offset; });
 
     float *out[10] = {};
@@ -223,6 +252,7 @@ tresult PLUGIN_API Plugin::process(ProcessData &data) {
         in_l = data.inputs[0].channelBuffers32[0]; in_r = data.inputs[0].channelBuffers32[1];
     }
     eng.process(out, in_l, in_r, data.numSamples, midi, aux_active);
+    midi.clear();
     send_midi_out(data);
     return kResultOk;
 }
@@ -230,7 +260,9 @@ tresult PLUGIN_API Plugin::process(ProcessData &data) {
 // ------------------------------------------------------------------ state
 static const int32 kStateMagic = 0x41535231;   // "ASR1"
 static const int32 kMachineMagic = 0x4d414348; // "MACH": a save state of the machine follows
+static const int32 kMidiChMagic = 0x4d494348;  // "MICH": the MIDI In channel follows
 static const int32 kLibsMagic = 0x4c494253;    // "LIBS": the editor's folders and the SCSI images' kinds follow
+static const int32 kKeysMagic = 0x4b455942;    // "KEYB": the computer keyboard works the panel (0 / 1)
 
 tresult PLUGIN_API Plugin::getState(IBStream *state) {
     IBStreamer s(state, kLittleEndian);
@@ -254,6 +286,10 @@ tresult PLUGIN_API Plugin::getState(IBStream *state) {
     const std::vector<int> ty = eng.scsi_types();
     s.writeInt32((int32)ty.size());
     for (int t : ty) s.writeInt32(t);
+    s.writeInt32(kMidiChMagic);                     // (added later: optional when read)
+    s.writeInt32(midi_ch.load());
+    s.writeInt32(kKeysMagic);                       // (added later: optional when read)
+    s.writeInt32(editor_keys ? 1 : 0);
     return kResultOk;
 }
 
@@ -287,6 +323,12 @@ tresult PLUGIN_API Plugin::setState(IBStream *state) {
         if (s.readInt32(nt)) for (int32 i = 0; i < nt && i < 8; i++) { int32 t = -1; if (!s.readInt32(t)) break; ty.push_back(t); }
         eng.set_scsi_types(ty);
     }
+    int32 cm = 0, mc = 0;
+    if (!(s.readInt32(cm) && cm == kMidiChMagic && s.readInt32(mc))) mc = 0;
+    midi_ch = std::clamp((int)mc, 0, 16);
+    setParamNormalized(kMidiChannel, midi_ch.load() / 16.0);
+    int32 km = 0, ko = 1;
+    editor_keys = !(s.readInt32(km) && km == kKeysMagic && s.readInt32(ko)) || ko != 0;
     volume = vol; (void)clk;
     setParamNormalized(kVolume, volume);
     eng.analog(Asr10::AN_VOLUME, (uint16_t)(volume * 1000));
@@ -304,6 +346,12 @@ tresult PLUGIN_API Plugin::getMidiControllerAssignment(int32 busIndex, int16 cha
 void Plugin::edit_volume(double v) {
     v = v < 0 ? 0 : v > 1 ? 1 : v;
     beginEdit(kVolume); setParamNormalized(kVolume, v); performEdit(kVolume, v); endEdit(kVolume);
+}
+
+void Plugin::edit_midi_channel(int ch) {
+    ch = std::clamp(ch, 0, 16);
+    midi_ch = ch;                                   // (at once: some hosts only pass it on while they play)
+    beginEdit(kMidiChannel); setParamNormalized(kMidiChannel, ch / 16.0); performEdit(kMidiChannel, ch / 16.0); endEdit(kMidiChannel);
 }
 
 IPlugView *PLUGIN_API Plugin::createView(FIDString name) {

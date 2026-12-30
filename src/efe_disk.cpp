@@ -60,6 +60,31 @@ std::vector<uint8_t> scsi_head(uint32_t n, bool asr, const std::string &label) {
     return head;
 }
 
+// An instrument is a list of blocks from $290 to its end, each starting with its size (a long word
+// with the size * 16 and its halves swapped; bit 0 of the size = free). The Ensoniqs leave a free
+// block over what remains of the last 512 bytes. Some converters fill it with zeros: a block of
+// size 0, and the OS never gets to the end of the list when it next moves the memory (Command/
+// Effects, COPY TO INST: the panel hangs, on the real machine too). Write that free block.
+void repair_instrument(std::vector<uint8_t> &file) {
+    if (file.size() < BLOCK + 0x2a0 || file[0x32] != 3) return;      // instruments only
+    uint8_t *d = file.data() + BLOCK;
+    const size_t n = file.size() - BLOCK;
+    auto size_at = [&](size_t a) { return ((uint32_t)(d[a + 2] << 8 | d[a + 3]) >> 4 << 16 | d[a] << 8 | d[a + 1]) >> 4; };
+    if (size_at(0) != n || (n & 15)) return;                          // (its own size: another layout is left alone)
+    size_t a = 0x290;
+    while (a + 16 <= n) {
+        const uint32_t sz = size_at(a) & ~1u;
+        if (!sz) break;
+        if (sz > n - a || (sz & 15)) return;
+        a += sz;
+    }
+    if (a <= 0x290 || a + 16 > n || n - a > 0xffff0) return;
+    for (size_t i = a; i < n; i++) if (d[i]) return;                  // only zeros up to the end
+    const uint32_t v = ((uint32_t)(n - a) | 1) << 4;
+    d[a] = (uint8_t)(v >> 8); d[a + 1] = (uint8_t)v; d[a + 2] = (uint8_t)(v >> 16 << 4 >> 8); d[a + 3] = (uint8_t)(v >> 16 << 4);
+    d[a + 4] = 0x08; d[a + 5] = 0x40;                                 // as the OS writes it
+}
+
 struct F { std::vector<uint8_t> data; int blocks; std::string name; };
 // reads and checks the files; "" or an error
 std::string load_files(const std::vector<std::string> &files, std::vector<F> &fs, int &total) {
@@ -68,6 +93,7 @@ std::string load_files(const std::vector<std::string> &files, std::vector<F> &fs
         F f;
         if (!read_file(p, f.data)) return "Cannot open " + p;
         if (!header_ok(f.data)) return "Not an Ensoniq file (EFE/EFA): " + std::filesystem::u8path(p).filename().u8string();
+        repair_instrument(f.data);
         f.blocks = (int)((f.data.size() - BLOCK + BLOCK - 1) / BLOCK);
         f.name.assign((const char *)&f.data[0x12], 12);
         total += f.blocks;

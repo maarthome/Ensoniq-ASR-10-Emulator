@@ -97,8 +97,8 @@ OPTION B - build it yourself on your Mac (sections 1 to 3).
    the ASR-10 runs at full speed with the sound muted (not while the sequencer plays: Audio Tracks keep their
    timing). "Real speed" turns it off.
 
-   D/A converters (Options > Display, sound and disks): TDA1541A as the ASR-10 (default: the converters and the
-   analog section after them) or Ideal (a perfect converter).
+   The outputs go through a model of the ASR-10's D/A converters (TDA1541A) and of the analog section after
+   them; there is nothing to set.
 
 5. The VST3 plug-in and the Audio Unit (instrument)
    - The VST3 appears as "ASR-10 Emulator" in any VST3 host (Cubase, Studio One, Reaper, Bitwig,

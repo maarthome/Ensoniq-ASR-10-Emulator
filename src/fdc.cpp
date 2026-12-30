@@ -12,6 +12,7 @@ void Fdc::reset() {
 }
 
 bool Fdc::load(const std::string &p) {
+    std::lock_guard<std::recursive_mutex> io(image_files());
     FILE *f = u8fopen(p.c_str(), "rb");
     if (!f) return false;
     fseek(f, 0, SEEK_END); long sz = ftell(f); rewind(f);
@@ -49,6 +50,7 @@ void Fdc::ready_change() {
 
 bool Fdc::save() {
     if (path.empty() || !dirty) return true;
+    std::lock_guard<std::recursive_mutex> io(image_files());
     FILE *f = u8fopen(path.c_str(), "wb");
     if (!f) return false;
     std::vector<uint8_t> packed;

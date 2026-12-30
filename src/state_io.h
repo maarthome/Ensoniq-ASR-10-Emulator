@@ -7,6 +7,8 @@
 //   s.part(obj);       an object with its own snap(StateIO &)
 //   s.tag("DUAR");     a marker: a wrong or damaged block is noticed instead of read as garbage
 //
+// A length is never larger than what is left of the block: a damaged one is refused, not allocated.
+//
 // The block is packed (runs of equal bytes, mostly the empty parts of the sample memory) and starts
 // with a header: "ENSQSTAT", the format version, the machine's name.
 #pragma once
@@ -34,13 +36,13 @@ struct StateIO {
     }
     template <class T> void one(std::vector<T> &v) {
         uint64_t n = v.size(); bytes(&n, sizeof n);
-        if (!saving) { if (!ok || n > (uint64_t)1 << 32) { ok = false; return; } v.resize((size_t)n); }
+        if (!saving) { if (!ok || n > (uint64_t)(e - p) / (std::is_trivially_copyable_v<T> ? sizeof(T) : 1)) { ok = false; return; } v.resize((size_t)n); }
         if constexpr (std::is_trivially_copyable_v<T>) { if (n) bytes(v.data(), (size_t)n * sizeof(T)); }
         else for (auto &x : v) one(x);
     }
     template <class T> void one(std::deque<T> &v) {
         uint64_t n = v.size(); bytes(&n, sizeof n);
-        if (!saving) { if (!ok || n > (uint64_t)1 << 28) { ok = false; return; } v.assign((size_t)n, T()); }
+        if (!saving) { if (!ok || n > (uint64_t)(e - p)) { ok = false; return; } v.assign((size_t)n, T()); }
         for (auto &x : v) one(x);
     }
     void one(std::string &v) {
@@ -55,6 +57,14 @@ struct StateIO {
         if (saving) { bytes(b, 4); return; }
         char r[4] = {}; bytes(r, 4);
         if (memcmp(r, b, 4) != 0) ok = false;
+    }
+
+    // a marker for a part added later: saving writes it; loading reads it only when it is there
+    // (an older state goes on without the part)
+    bool opt_tag(const char *t) {
+        if (saving) { bytes((void *)t, 4); return true; }
+        if (!ok || e - p < 4 || memcmp(p, t, 4) != 0) return false;
+        p += 4; return true;
     }
 
     // ---- the packed block with its header

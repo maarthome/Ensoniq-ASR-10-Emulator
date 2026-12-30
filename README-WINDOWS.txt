@@ -1,6 +1,9 @@
 ENSONIQ ASR-10 EMULATOR FOR WINDOWS
 ===================================
 
+THIS SOFTWARE IS FREE AND OPEN SOURCE. IF YOU PAID FOR IT, YOU WERE SCAMMED
+AND SHOULD DEMAND YOUR MONEY BACK.
+
 Requires Windows 10 or 11 (64-bit). No DLLs needed.
 
 INSTALLER OR PORTABLE
@@ -91,10 +94,9 @@ FAST LOADING AND SAVING
    time).
 
 D/A CONVERTERS
-   View > Options > Display, sound and disks > D/A converters: "TDA1541A (as the
-   ASR-10)" (default) models the ASR-10's converters and the analog section
-   after them (16-bit steps, each sample held for a whole period, the output
-   filter); "Ideal (perfect converter)" only resamples to the sound card's rate.
+   The outputs go through a model of the ASR-10's converters (TDA1541A) and of
+   the analog section after them: 16-bit steps, each sample held for a whole
+   period, the output filter. There is nothing to set.
 
 DI-10 DIGITAL I/O (S/PDIF)
    Ensoniq's digital I/O option. View > Options: "Digital In (DI-10 S/PDIF)"

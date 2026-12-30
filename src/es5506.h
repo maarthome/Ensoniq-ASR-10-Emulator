@@ -34,6 +34,7 @@ public:
 
     bool irq_pending() const { return !(m_irqv & 0x80); }
     void dump(FILE *f) const;
+    bool voices_running() const;       // a voice plays: not stopped, its volume up
 
 private:
     struct Voice {

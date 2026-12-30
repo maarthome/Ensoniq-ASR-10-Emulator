@@ -59,15 +59,17 @@ if(ASR10_GUI)
   else()
     find_package(SDL2 REQUIRED)
   endif()
+  file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/VERSION APP_VERSION LIMIT_COUNT 1)
   add_executable(asr10 src/sdl_main.cpp src/faceplate.cpp src/floppy_page.cpp src/scsi_page.cpp src/sample_export.cpp src/vfd.cpp src/lcd.cpp src/rack_ui.cpp src/ui_text.cpp src/native_menu.cpp src/audio_io.cpp src/settings.cpp third_party/rtaudio/RtAudio.cpp)
+  target_compile_definitions(asr10 PRIVATE APP_VERSION="${APP_VERSION}" APP_URL="https://github.com/dudumil/Ensoniq-ASR-10-Emulator")
   if(APPLE)
     # ASR-10.app: ROMs and the OS disk in Contents/Resources/roms, icon, microphone permission
     set_target_properties(asr10 PROPERTIES
       MACOSX_BUNDLE TRUE
       OUTPUT_NAME "ASR-10"
       MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/src/mac/Info.plist.in
-      MACOSX_BUNDLE_SHORT_VERSION_STRING "2.0"
-      MACOSX_BUNDLE_BUNDLE_VERSION "2.0")
+      MACOSX_BUNDLE_SHORT_VERSION_STRING "${APP_VERSION}"
+      MACOSX_BUNDLE_BUNDLE_VERSION "${APP_VERSION}")
     target_sources(asr10 PRIVATE src/mac/asr10.icns src/mac/menu_mac.mm)
     target_link_libraries(asr10 "-framework Cocoa")
     set_source_files_properties(src/mac/asr10.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)

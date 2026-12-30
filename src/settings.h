@@ -51,6 +51,8 @@ struct Settings {
     int spdif_in = -1, spdif_out = -1;
     bool di10() const { return spdif_in >= 0 || spdif_out >= 0; }
 
+    std::string notice_seen;           // version whose "free software" notice was closed (free_notice.h)
+
     std::string path;                  // file the settings were loaded from / are saved to
     bool load(const std::string &file);
     void reset_audio_midi();            // safe start: the audio and MIDI settings back to the defaults

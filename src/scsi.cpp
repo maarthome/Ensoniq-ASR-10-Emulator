@@ -542,4 +542,14 @@ std::string Wd33c93::attach_dir(const std::string &dir, int host_id) {
 void Wd33c93::snap(StateIO &s) {
     s.tag("SCSI");
     s(phase, regs, addr, aux, irqs, buf, pos, xfer_left, target, cdb, cdb_len, irq_state);
+    // the block length each drive was set to (MODE SELECT): a CD-ROM the sampler switched to 512-byte
+    // blocks stays that way after a state is loaded
+    if (s.opt_tag("SCBL")) {
+        int32_t bl[8];
+        for (int i = 0; i < 8; i++) bl[i] = dev[i] ? dev[i]->block_size : 0;
+        s(bl);
+        if (!s.saving && s.ok)
+            for (int i = 0; i < 8; i++)
+                if (dev[i] && (bl[i] == 256 || bl[i] == 512 || bl[i] == 1024 || bl[i] == 2048 || bl[i] == 4096)) dev[i]->block_size = bl[i];
+    }
 }

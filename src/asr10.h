@@ -1,5 +1,6 @@
 // Ensoniq ASR-10 machine: MC68302 + ES5506 OTTO + ES5510 ESP + uPD72069 FDC + 2681 DUART
 #pragma once
+#include "midi_held.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -27,6 +28,10 @@ public:
     static std::vector<uint8_t> pack_state(const std::vector<uint8_t> &raw);   //  and the packing, done without the machine)
     bool load_state(const std::vector<uint8_t> &data, std::string *why = nullptr);
     Asr10();
+    ~Asr10();
+    Asr10(const Asr10 &) = delete;
+    Asr10 &operator=(const Asr10 &) = delete;
+    struct m68k_state *cpu68 = nullptr;     // this machine's 68000 (musashi/m68k.h)
     bool load_rom(const std::string &lo, const std::string &hi);   // split 27C010 pair
     bool load_rom_interleaved(const std::string &path);
     bool load_rom_dir(const std::string &dir);                       // asr_lo/hi.bin or the original dump names
@@ -36,6 +41,7 @@ public:
 
     // run for the given number of CPU clocks
     void run(int64_t clocks);
+    void fast_move();
     uint64_t cycles() const { return total_cycles; }
     // Fast disk access: true while the floppy or a SCSI drive has been in use in the last second (of
     // the machine's time) and the sequencer is stopped (PLAY / REC off: Audio Tracks on disk and songs
@@ -88,6 +94,17 @@ public:
     void feed_digital(const float *lr, size_t frames, double rate);   // S/PDIF input (thread safe)
     double digital_rate() const { return dig_locked ? dig_rate : 0; }   // 0 = the receiver is not locked
     bool digital_selected() const { return (op_pins & 0x2f) == 0; }   // DUART OP pins: REC SRC=DIGITAL
+    // The DUART OP pins select what the serial ports record (REC SRC; the OS has a table at $FFF8E252:
+    // $2E INPUTDRY, $57 INPUT+FX, $36 MAIN-OUT, $00 DIGITAL):
+    //  - INPUTDRY: the A/D converter
+    //  - INPUT+FX: the A/D converter feeds the effects chip (in place of BUS1) and its output is
+    //    recorded; the voices go to the outputs dry, and an Audio Track plays what is recorded
+    //  - MAIN-OUT: the data of the main D/A converter (BUS1-3 with the effect); the inputs are not used
+    enum RecSrc { REC_INPUT, REC_INPUT_FX, REC_MAIN_OUT, REC_DIGITAL };
+    RecSrc rec_src() const {
+        switch (op_pins & 0x7f) { case 0x57: return REC_INPUT_FX; case 0x36: return REC_MAIN_OUT; }
+        return digital_selected() ? REC_DIGITAL : REC_INPUT;
+    }
     std::vector<float> audio_dig;      // S/PDIF output, interleaved L/R at out_rate (when di10)
     float dig_peak[2] = { 0, 0 };      // S/PDIF input peaks (reset by the consumer)
 
@@ -95,7 +112,8 @@ public:
     // MIDI In. Patch Select from another Ensoniq (controller 70: 0x40 left, 0x20 right) also works the
     // ASR-10's own Patch Select lines, so that the edit pages show it (OO / XO / OX / XX) as with the
     // buttons; the message still reaches the OS as MIDI
-    void midi_in(uint8_t b) { duart.rx_byte(0, b); watch_patch_select(b); }
+    void midi_in(uint8_t b) { duart.rx_byte(0, b); held.byte(b); watch_patch_select(b); }
+    MidiHeld held;                     // the notes held by MIDI In: released when a state is loaded
     uint8_t ps_status = 0, ps_ctl = 0; int ps_got = 0;
     void watch_patch_select(uint8_t b);
     std::function<void(uint8_t)> midi_out;
@@ -132,6 +150,7 @@ public:
     int voice_slot_offset = 31;          // CS1 write-only registers (OTTO page map)
 
     double cpu_clock = 16000000.0;
+    bool fast_moves = true;            // the OS's long memory moves in a fraction of their time (fast_move())
     double otto_clock = 30476180.0 / 2;   // 15.238 MHz -> 29.76 kHz with 32 voices
     double otto_clock_44k = 33868800.0 / 2;   // 16.934 MHz -> 44.1 kHz with 24 voices
     // The 44.1 kHz effects run the OTTO with 24 voice slots from a second clock (the OS shows
@@ -186,6 +205,8 @@ public:
 private:
     void otto_frame();
     void input_frame(double frame_rate);
+    void record_frame(int16_t l, int16_t r);          // one stereo sample into SCC1 / SCC2
+    int16_t adc_out[2] = { 0, 0 };     // the A/D converter's last sample
     std::mutex input_mx;
     std::deque<float> input;
     std::atomic<size_t> in_count{0};
@@ -230,4 +251,3 @@ private:
     int  unknown_log_budget = 400;
 };
 
-extern Asr10 *g_machine;
